@@ -17,9 +17,11 @@ def resolve_output_dir() -> Path:
         return Path(sys.executable).resolve().parent / "output"
     return resolve_base_dir() / "output"
 
-
 BASE_DIR = resolve_base_dir()
-XFOIL_PATH = BASE_DIR / "xfoil.exe"
+if sys.platform == "win32":
+    XFOIL_PATH = BASE_DIR / "xfoil.exe"
+else:
+    XFOIL_PATH = Path("/usr/local/bin/xfoil")
 GENERATOR_3D_DIR = BASE_DIR / "3D Generator"
 CSPROJ_3D_PATH = GENERATOR_3D_DIR / "winglabs.csproj"
 DEFAULT_OUTPUT_DIR = resolve_output_dir()
