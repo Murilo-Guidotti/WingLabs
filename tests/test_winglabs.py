@@ -378,12 +378,102 @@ class TestWingLabsUILayout(unittest.TestCase):
 
         self.assertFalse(self.gui.secoes_3d_aberto)
         self.assertEqual(self.gui.body_secoes.winfo_manager(), "")
+
+    def test_sidebar_mousewheel_scroll_and_auto_scroll_on_focus(self):
+        """Valida rolagem da sidebar via scroll do mouse (mouse e touchpad) e auto-scroll ao focar campos."""
+        self.root.geometry("1100x520")
+        self.gui._toggle_geometria_3d()
+        self.gui._toggle_secoes_3d()
+        self.gui._toggle_avancado()
+        self.root.update_idletasks()
+        self.root.update()
+
+        bbox = self.gui.canvas_sb.bbox("all")
+        self.assertIsNotNone(bbox)
+        self.assertGreater(bbox[3] - bbox[1], self.gui.canvas_sb.winfo_height())
+
+        class _FakeEvent:
+            def __init__(self, widget, delta=0, num=None):
+                self.widget = widget
+                self.delta = delta
+                self.num = num
+
+        # Começa no topo
+        self.gui.canvas_sb.yview_moveto(0.0)
+        self.assertAlmostEqual(self.gui.canvas_sb.yview()[0], 0.0, places=4)
+
+        # Scroll para baixo com mouse padrão (delta=-120)
+        res = self.gui._on_mousewheel(_FakeEvent(self.gui.frame_sb, delta=-120))
+        self.assertEqual(res, "break")
+        pos_after_down = self.gui.canvas_sb.yview()[0]
+        self.assertGreater(pos_after_down, 0.0)
+
+        # Scroll para baixo com touchpad (delta=-30)
+        self.gui._on_mousewheel(_FakeEvent(self.gui.cmb_secao, delta=-30))
+        pos_after_touchpad_down = self.gui.canvas_sb.yview()[0]
+        self.assertGreater(pos_after_touchpad_down, pos_after_down)
+
+        # Scroll para cima com touchpad (delta=30) e mouse padrão (delta=120)
+        self.gui._on_mousewheel(_FakeEvent(self.gui.frame_sb, delta=30))
+        self.assertLess(self.gui.canvas_sb.yview()[0], pos_after_touchpad_down)
+        self.gui._on_mousewheel(_FakeEvent(self.gui.frame_sb, delta=120))
+        self.assertLess(self.gui.canvas_sb.yview()[0], pos_after_down)
+
+        # Auto-scroll ao focar uma caixa de texto no final do menu
+        self.gui.canvas_sb.yview_moveto(0.0)
+        self.gui._garantir_widget_visivel(self.gui.entries["eff_max"])
+        self.assertGreater(self.gui.canvas_sb.yview()[0], 0.0)
         self.gui._toggle_secoes_3d()
         self.assertTrue(self.gui.secoes_3d_aberto)
         self.assertEqual(self.gui.body_secoes.winfo_manager(), "pack")
         self.gui._toggle_secoes_3d()
         self.assertFalse(self.gui.secoes_3d_aberto)
         self.assertEqual(self.gui.body_secoes.winfo_manager(), "")
+
+    def test_sidebar_mousewheel_scroll_and_auto_scroll_on_focus(self):
+        """Valida rolagem da sidebar via scroll do mouse (mouse e touchpad) e auto-scroll ao focar campos."""
+        self.root.geometry("1100x520")
+        self.gui._toggle_geometria_3d()
+        self.gui._toggle_secoes_3d()
+        self.gui._toggle_avancado()
+        self.root.update_idletasks()
+        self.root.update()
+
+        bbox = self.gui.canvas_sb.bbox("all")
+        self.assertIsNotNone(bbox)
+        self.assertGreater(bbox[3] - bbox[1], self.gui.canvas_sb.winfo_height())
+
+        class _FakeEvent:
+            def __init__(self, widget, delta=0, num=None):
+                self.widget = widget
+                self.delta = delta
+                self.num = num
+
+        # Começa no topo
+        self.gui.canvas_sb.yview_moveto(0.0)
+        self.assertAlmostEqual(self.gui.canvas_sb.yview()[0], 0.0, places=4)
+
+        # Scroll para baixo com mouse padrão (delta=-120)
+        res = self.gui._on_mousewheel(_FakeEvent(self.gui.frame_sb, delta=-120))
+        self.assertEqual(res, "break")
+        pos_after_down = self.gui.canvas_sb.yview()[0]
+        self.assertGreater(pos_after_down, 0.0)
+
+        # Scroll para baixo com touchpad (delta=-30)
+        self.gui._on_mousewheel(_FakeEvent(self.gui.cmb_secao, delta=-30))
+        pos_after_touchpad_down = self.gui.canvas_sb.yview()[0]
+        self.assertGreater(pos_after_touchpad_down, pos_after_down)
+
+        # Scroll para cima com touchpad (delta=30) e mouse padrão (delta=120)
+        self.gui._on_mousewheel(_FakeEvent(self.gui.frame_sb, delta=30))
+        self.assertLess(self.gui.canvas_sb.yview()[0], pos_after_touchpad_down)
+        self.gui._on_mousewheel(_FakeEvent(self.gui.frame_sb, delta=120))
+        self.assertLess(self.gui.canvas_sb.yview()[0], pos_after_down)
+
+        # Auto-scroll ao focar uma caixa de texto no final do menu
+        self.gui.canvas_sb.yview_moveto(0.0)
+        self.gui._garantir_widget_visivel(self.gui.entries["eff_max"])
+        self.assertGreater(self.gui.canvas_sb.yview()[0], 0.0)
 
 
 if __name__ == "__main__":

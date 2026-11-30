@@ -279,19 +279,26 @@ class WingLabsGUI:
         # Área rolável superior de inputs
         scroll_container = tk.Frame(self.sidebar, bg=COR["sidebar"])
         scroll_container.pack(side="top", fill="both", expand=True)
+        self.scroll_container = scroll_container
 
-        self.canvas_sb = tk.Canvas(scroll_container, bg=COR["sidebar"], highlightthickness=0)
+        self.canvas_sb = tk.Canvas(
+            scroll_container, bg=COR["sidebar"], highlightthickness=0, yscrollincrement=20
+        )
         sb = ttk.Scrollbar(scroll_container, orient="vertical", command=self.canvas_sb.yview, style="Vertical.TScrollbar")
+        self.scrollbar_sb = sb
         self.frame_sb = tk.Frame(self.canvas_sb, bg=COR["sidebar"])
 
         self.frame_sb.bind(
             "<Configure>",
-            lambda e: self.canvas_sb.configure(scrollregion=self.canvas_sb.bbox("all")),
+            lambda _e: self._atualiza_scrollregion_sidebar(),
         )
         win_id = self.canvas_sb.create_window((0, 0), window=self.frame_sb, anchor="nw")
         self.canvas_sb.bind(
             "<Configure>",
-            lambda e: self.canvas_sb.itemconfigure(win_id, width=e.width),
+            lambda e: (
+                self.canvas_sb.itemconfigure(win_id, width=e.width),
+                self._atualiza_scrollregion_sidebar(),
+            ),
         )
         self.canvas_sb.configure(yscrollcommand=sb.set)
         self.canvas_sb.pack(side="left", fill="both", expand=True)
@@ -565,7 +572,10 @@ class WingLabsGUI:
         for idx_f, (key, label, default) in enumerate([("cd_min", "CD mín (0=auto)", "0"), ("eff_max", "CL/CD máx (0=auto)", "0")]):
             self._campo_grid(g_f, key, label, default, 0, idx_f, self.vars_filtros, self._atualiza_dados, pady=0)
 
-        self._bind_mousewheel(self.frame_sb)
+        self._bind_mousewheel(self.sidebar)
+        self.root.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
+        self.root.bind_all("<Button-4>", self._on_mousewheel, add="+")
+        self.root.bind_all("<Button-5>", self._on_mousewheel, add="+")
 
     # ----------------------------------------------------------
     # WORKSPACE DIREITA (TOP 4 CARDS + 2D/3D TEMPO REAL + EXPORTS)
@@ -790,15 +800,91 @@ class WingLabsGUI:
         lbl.pack(side="right")
         return lbl
 
+    def _evento_na_sidebar(self, event) -> bool:
+        widget = getattr(event, "widget", None)
+        while widget is not None:
+            if widget is self.sidebar:
+                return True
+            widget = getattr(widget, "master", None)
+
+        try:
+            px, py = self.root.winfo_pointerxy()
+            sx = self.sidebar.winfo_rootx()
+            sy = self.sidebar.winfo_rooty()
+            sw = self.sidebar.winfo_width()
+            sh = self.sidebar.winfo_height()
+            return sx <= px <= (sx + sw) and sy <= py <= (sy + sh)
+        except Exception:
+            return False
+
     def _on_mousewheel(self, event):
+        if not self._evento_na_sidebar(event):
+            return None
+
         bbox = self.canvas_sb.bbox("all")
-        if bbox and (bbox[3] - bbox[1]) > self.canvas_sb.winfo_height():
-            self.canvas_sb.yview_scroll(-1 * (event.delta // 120), "units")
+        if not bbox or (bbox[3] - bbox[1]) <= self.canvas_sb.winfo_height():
+            return "break" if isinstance(getattr(event, "widget", None), ttk.Combobox) else None
+
+        num = getattr(event, "num", None)
+        if num == 4:
+            steps = -3
+        elif num == 5:
+            steps = 3
+        else:
+            delta = getattr(event, "delta", 0)
+            if delta == 0:
+                return None
+            if abs(delta) >= 40:
+                steps = -int(delta / 40)
+            else:
+                steps = -1 if delta > 0 else 1
+
+        self.canvas_sb.yview_scroll(steps, "units")
+        if isinstance(getattr(event, "widget", None), ttk.Combobox):
+            return "break"
+        return "break"
 
     def _bind_mousewheel(self, widget):
-        widget.bind("<MouseWheel>", self._on_mousewheel)
+        widget.bind("<MouseWheel>", self._on_mousewheel, add="+")
+        widget.bind("<Button-4>", self._on_mousewheel, add="+")
+        widget.bind("<Button-5>", self._on_mousewheel, add="+")
+        if isinstance(widget, (tk.Entry, ttk.Combobox)):
+            widget.bind("<FocusIn>", lambda _e, w=widget: self._garantir_widget_visivel(w), add="+")
         for child in widget.winfo_children():
             self._bind_mousewheel(child)
+
+    def _atualiza_scrollregion_sidebar(self):
+        self.frame_sb.update_idletasks()
+        bbox = self.canvas_sb.bbox("all")
+        if not bbox:
+            return
+        self.canvas_sb.configure(scrollregion=bbox)
+        content_h = bbox[3] - bbox[1]
+        canvas_h = self.canvas_sb.winfo_height()
+        if canvas_h > 1 and content_h <= canvas_h:
+            self.canvas_sb.yview_moveto(0.0)
+
+    def _garantir_widget_visivel(self, widget):
+        self.frame_sb.update_idletasks()
+        bbox = self.canvas_sb.bbox("all")
+        if not bbox:
+            return
+        content_h = bbox[3] - bbox[1]
+        canvas_h = self.canvas_sb.winfo_height()
+        if content_h <= canvas_h or canvas_h <= 1:
+            return
+
+        w_top = widget.winfo_rooty() - self.frame_sb.winfo_rooty()
+        w_bottom = w_top + widget.winfo_height()
+        top_frac, bottom_frac = self.canvas_sb.yview()
+        vis_top = top_frac * content_h
+        vis_bottom = bottom_frac * content_h
+
+        pad = 12
+        if w_top - pad < vis_top:
+            self.canvas_sb.yview_moveto(max(0.0, (w_top - pad) / content_h))
+        elif w_bottom + pad > vis_bottom:
+            self.canvas_sb.yview_moveto(min(1.0, (w_bottom + pad - canvas_h) / content_h))
 
     def _toggle_geometria_3d(self):
         self.geometria_3d_aberta = not self.geometria_3d_aberta
@@ -809,6 +895,7 @@ class WingLabsGUI:
         else:
             self.lbl_toggle_3d.config(text="▸  GEOMETRIA 3D DA ASA (MÓDULO 2)")
             self.body_3d.pack_forget()
+        self._atualiza_scrollregion_sidebar()
 
     def _toggle_secoes_3d(self):
         self.secoes_3d_aberto = not self.secoes_3d_aberto
@@ -819,6 +906,7 @@ class WingLabsGUI:
         else:
             self.lbl_toggle_secoes.config(text="▸  EDITOR POR SEÇÃO DA ASA (3D)")
             self.body_secoes.pack_forget()
+        self._atualiza_scrollregion_sidebar()
 
     def _toggle_avancado(self):
         self.avancado_aberto = not self.avancado_aberto
@@ -829,6 +917,7 @@ class WingLabsGUI:
         else:
             self.lbl_toggle_busca.config(text="▸  BUSCA & XFOIL (AVANÇADO)")
             self.body_busca.pack_forget()
+        self._atualiza_scrollregion_sidebar()
 
     def _hover_card(self, idx: int, entering: bool):
         if idx >= len(self.top4_widgets):
@@ -860,6 +949,7 @@ class WingLabsGUI:
             self.btn_modo_payload.config(bg=COR["surface"], fg=COR["texto_sec"])
             self.frame_payload_input.pack_forget()
             self.frame_cl_input.pack(fill="x", before=self.atm_box)
+        self._atualiza_scrollregion_sidebar()
 
     # ----------------------------------------------------------
     # LEITURA DE PARÂMETROS & CÁLCULOS AO VIVO
