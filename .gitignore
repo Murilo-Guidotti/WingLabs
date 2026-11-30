@@ -13,6 +13,7 @@ dist/
 .idea/
 .vscode/
 .vs/
+.maestri/
 
 # .NET / 3D Generator
 3D Generator/bin/
@@ -26,4 +27,5 @@ output/*.svg
 output/*.json
 output/*.png
 output/*.stl
+output/*.log
 !output/.gitkeep
