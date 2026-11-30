@@ -1,6 +1,7 @@
 # ============================================================
-# WingLabs Studio — Interface Gráfica Unificada (Módulo 1 + 2)
-# TCC — Gerador e Otimizador de Asas NACA 2D/3D
+# WingLabs Studio — Interface Gráfica Unificada Estilo OpenRocket
+# TCC — Otimizador 2D & Gerador 3D de Asas NACA
+# Layout e Usabilidade inspirados no OpenRocket / WCAG 2.1 AA
 # ============================================================
 
 from __future__ import annotations
@@ -22,43 +23,75 @@ from winglabs.core import pipeline
 
 
 # ============================================================
-# PALETA DE CORES & TIPOGRAFIA (DARK AEROSPACE CAD)
+# PALETA DE CORES & TIPOGRAFIA (DARK AEROSPACE CAD / WCAG 2.1 AA)
+# Relação de contraste texto/fundo >= 4.5:1 (Normal) e >= 3.0:1 (Grande)
 # ============================================================
 
 COR = {
-    "bg":           "#0D1117",
-    "sidebar":      "#131922",
-    "surface":      "#18202C",
-    "card":         "#1E2836",
-    "card_hover":   "#243142",
-    "card_active":  "#172C40",
-    "borda":        "#2A3648",
-    "azul":         "#38BDF8",
-    "azul_hover":   "#0EA5E9",
-    "azul_dim":     "#1D4E6B",
-    "verde":        "#34D399",
-    "amarelo":      "#FBBF24",
-    "vermelho":     "#F87171",
-    "texto":        "#F1F5F9",
-    "texto_sec":    "#B0BECF",
-    "texto_dim":    "#8E9AAF",
+    # Fundos principais (Dark Aerospace CAD)
+    "bg":           "#0D1117",  # Fundo principal da aplicação
+    "toolbar":      "#131922",  # Barra de ferramentas e divisórias
+    "surface":      "#18202C",  # Áreas de trabalho, gráficos e tabelas
+    "panel":        "#1E2836",  # Cartões, cabeçalhos e abas
+    "card_hover":   "#243142",  # Hover sutil em cartões e botões secundários
+    "azul_soft":    "#172C40",  # Fundo sutil de seleção
+    "borda":        "#2A3648",  # Contornos e separadores
+    "borda_forte":  "#3B4D66",  # Bordas focadas / ativas
+
+    # Cores de destaque e controles (alto contraste WCAG AA)
+    "azul_primary": "#38BDF8",  # Azul ciano primário
+    "azul_hover":   "#0EA5E9",  # Hover azul
+    "azul_focus":   "#38BDF8",  # Anel de foco para acessibilidade
+    "azul_dim":     "#1D4E6B",  # Azul atenuado
+
+    "verde":        "#34D399",  # Sucesso / Status OK
+    "amarelo":      "#FBBF24",  # Aviso / Atenção
+    "vermelho":     "#F87171",  # Erro / Alerta
+    "laranja":      "#FB923C",  # Destaque secundário
+
+    # Tipografia (Acessibilidade WCAG AA >= 4.5:1)
+    "texto":        "#F1F5F9",  # Texto principal claro
+    "texto_sec":    "#B0BECF",  # Texto secundário legível
+    "texto_dim":    "#8E9AAF",  # Texto atenuado acessível sobre #18202C/#1E2836
+    "texto_inv":    "#0D1117",  # Texto escuro para botões claros/primários
 }
 
 FONTE = {
-    "brand":      ("Segoe UI", 14, "bold"),
+    "brand":      ("Segoe UI", 12, "bold"),
     "sub":        ("Segoe UI", 9),
     "sec":        ("Segoe UI", 9, "bold"),
     "label":      ("Segoe UI", 9),
-    "entrada":    ("Consolas", 10),
+    "label_bold": ("Segoe UI", 9, "bold"),
+    "entrada":    ("Consolas", 9),
     "valor":      ("Consolas", 10, "bold"),
-    "kpi":        ("Consolas", 12, "bold"),
-    "botao":      ("Segoe UI", 10, "bold"),
+    "kpi_val":    ("Consolas", 11, "bold"),
+    "kpi_lbl":    ("Segoe UI", 8),
+    "botao":      ("Segoe UI", 9, "bold"),
+    "toolbar":    ("Segoe UI", 9),
     "pequena":    ("Segoe UI", 8),
     "mono":       ("Consolas", 9),
 }
 
 
 class WingLabsGUI:
+    """Interface Gráfica Desktop do WingLabs Studio baseada em Tkinter/ttk.
+
+    Estruturada no estilo de ferramentas CAD/aeroespaciais como OpenRocket:
+    - Menu Superior & Barra de Ferramentas (Toolbar com ações rápidas e badge de status)
+    - Divisória redimensionável (PanedWindow) com Notebook de 4 abas à esquerda:
+        1. Voo & Carga (condições atmosféricas ISA e critério de dimensionamento)
+        2. Geometria 3D (plano de forma alar e parâmetros de refinamento PicoGK)
+        3. Seções Alares (estações/seções ao longo da envergadura)
+        4. XFOIL & Busca (parâmetros do solver e filtros físicos)
+    - Área principal de visualização à direita:
+        * Cards interativos dos Top 4 candidatos
+        * Viewports com alternância Lado a Lado (Split), Perfil 2D ou Modelo 3D
+        * Barra de KPIs da asa ativa
+        * Ações diretas de exportação (.SVG, .DAT, .JSON, pacote completo e STL 3D)
+    - Conformidade com acessibilidade WCAG 2.1 AA (contraste >= 4.5:1, foco visual
+      por teclado em todos os controles navegáveis e atalhos globais Ctrl+Enter / Esc).
+    """
+
     def __init__(self, root: tk.Tk):
         self.root = root
         self.fila: queue.Queue = queue.Queue()
@@ -66,10 +99,8 @@ class WingLabsGUI:
         self.gerando_3d = False
         self.cancel_event = threading.Event()
         self._resetando = False
+        self._syncing_planform = False
         self._debounce_3d_id: str | None = None
-        self.geometria_3d_aberta = False
-        self.secoes_3d_aberto = False
-        self.avancado_aberto = False
         self.entries: dict[str, tk.Entry] = {}
 
         self.top4: list[tuple[str, dict]] = []
@@ -86,6 +117,10 @@ class WingLabsGUI:
         self.selected_section_idx: int = 0
         self._syncing_section_ui: bool = False
         self.vars_sec: dict[str, tk.StringVar] = {}
+        self.vars_voo: dict[str, tk.StringVar] = {}
+        self.vars_3d: dict[str, tk.StringVar] = {}
+        self.vars_busca: dict[str, tk.StringVar] = {}
+        self.vars_filtros: dict[str, tk.StringVar] = {}
 
         self._configura_janela()
         self._aplica_tema()
@@ -96,13 +131,13 @@ class WingLabsGUI:
         self._desenha_3d_preview("2412")
 
     # ----------------------------------------------------------
-    # CONFIGURAÇÃO DA JANELA & TEMA
+    # CONFIGURAÇÃO DA JANELA & ESTILO TTK
     # ----------------------------------------------------------
 
     def _configura_janela(self):
-        self.root.title("WingLabs Studio — Otimizador 2D & Gerador 3D de Asas")
+        self.root.title("WingLabs Studio — Projeto e Otimização Aerodinâmica de Asas")
         self.root.geometry("1400x860")
-        self.root.minsize(1100, 680)
+        self.root.minsize(1120, 700)
         self.root.configure(bg=COR["bg"])
         self.root.protocol("WM_DELETE_WINDOW", self._ao_fechar)
         self.root.bind("<Control-Return>", lambda _e: self._iniciar_analise())
@@ -112,513 +147,555 @@ class WingLabsGUI:
         style = ttk.Style()
         style.theme_use("clam")
 
+        # Configurações globais TTK
         style.configure("TFrame", background=COR["bg"])
-        style.configure("TLabel", background=COR["card"], foreground=COR["texto_sec"], font=FONTE["label"])
+        style.configure("Surface.TFrame", background=COR["surface"])
+        style.configure("Panel.TFrame", background=COR["panel"])
+        style.configure("Toolbar.TFrame", background=COR["toolbar"])
+
+        style.configure(
+            "TLabel",
+            background=COR["surface"],
+            foreground=COR["texto"],
+            font=FONTE["label"],
+        )
+
+        # Abas no estilo OpenRocket (Notebook moderno e nítido)
+        style.configure(
+            "OpenRocket.TNotebook",
+            background=COR["toolbar"],
+            borderwidth=0,
+            tabmargins=[2, 4, 2, 0],
+        )
+        style.configure(
+            "OpenRocket.TNotebook.Tab",
+            background=COR["toolbar"],
+            foreground=COR["texto_sec"],
+            font=FONTE["sec"],
+            padding=[10, 6],
+            borderwidth=1,
+            focuscolor=COR["azul_focus"],
+        )
+        style.map(
+            "OpenRocket.TNotebook.Tab",
+            background=[("selected", COR["surface"]), ("active", COR["panel"])],
+            foreground=[("selected", COR["azul_primary"]), ("active", COR["texto"])],
+            expand=[("selected", [0, 0, 0, 0]), ("!selected", [0, 0, 0, 0])],
+            padding=[("selected", [10, 6]), ("active", [10, 6]), ("!selected", [10, 6])],
+        )
+
+        # Botão Primário (Ação Principal / Executar)
         style.configure(
             "Primary.TButton",
-            background=COR["azul"],
-            foreground="#081018",
+            background=COR["azul_primary"],
+            foreground=COR["texto_inv"],
             font=FONTE["botao"],
-            padding=(12, 8),
-            borderwidth=0,
-            focusthickness=1,
-            focuscolor=COR["texto"],
+            padding=(12, 6),
+            borderwidth=1,
+            relief="flat",
+            focuscolor=COR["azul_focus"],
         )
         style.map(
             "Primary.TButton",
             background=[("active", COR["azul_hover"]), ("disabled", COR["borda"])],
-            foreground=[("disabled", COR["texto_sec"])],
-        )
-        style.configure(
-            "Accent.TButton",
-            background=COR["verde"],
-            foreground="#062016",
-            font=FONTE["botao"],
-            padding=(12, 8),
-            borderwidth=0,
-            focusthickness=1,
-            focuscolor=COR["texto"],
-        )
-        style.map(
-            "Accent.TButton",
-            background=[("active", "#10B981"), ("disabled", COR["borda"])],
-            foreground=[("disabled", COR["texto_sec"])],
-        )
-        style.configure(
-            "Ghost.TButton",
-            background=COR["card"],
-            foreground=COR["texto"],
-            bordercolor=COR["borda"],
-            lightcolor=COR["borda"],
-            darkcolor=COR["borda"],
-            focuscolor=COR["azul"],
-            font=FONTE["sec"],
-            padding=(10, 6),
-            borderwidth=1,
-        )
-        style.map(
-            "Ghost.TButton",
-            background=[("active", COR["card_hover"])],
-            bordercolor=[("active", COR["azul_dim"])],
+            foreground=[("active", COR["texto_inv"]), ("disabled", COR["texto_dim"])],
         )
 
+        # Botão Ação Secundária / Toolbar
         style.configure(
-            "Wing.Horizontal.TProgressbar",
-            background=COR["azul"],
-            troughcolor=COR["surface"],
-            bordercolor=COR["borda"],
-            lightcolor=COR["azul"],
-            darkcolor=COR["azul"],
-            borderwidth=0,
-            thickness=6,
-        )
-        style.configure(
-            "Vertical.TScrollbar",
-            background=COR["borda"],
-            troughcolor=COR["sidebar"],
-            bordercolor=COR["sidebar"],
-            arrowcolor=COR["texto_sec"],
-            lightcolor=COR["borda"],
-            darkcolor=COR["borda"],
-            gripcount=0,
-            width=10,
+            "Tool.TButton",
+            background=COR["surface"],
+            foreground=COR["texto"],
+            font=FONTE["toolbar"],
+            padding=(10, 5),
+            borderwidth=1,
+            relief="raised",
+            focuscolor=COR["azul_focus"],
         )
         style.map(
-            "Vertical.TScrollbar",
-            background=[("active", COR["azul_dim"]), ("pressed", COR["azul"])],
+            "Tool.TButton",
+            background=[("active", COR["card_hover"]), ("disabled", COR["bg"])],
+            foreground=[("active", COR["texto"]), ("disabled", COR["texto_dim"])],
+            relief=[("pressed", "sunken")],
+        )
+
+        # Botão de Destaque Verde (3D STL)
+        style.configure(
+            "Success.TButton",
+            background=COR["verde"],
+            foreground=COR["texto_inv"],
+            font=FONTE["botao"],
+            padding=(12, 6),
+            borderwidth=1,
+            relief="flat",
+            focuscolor=COR["azul_focus"],
+        )
+        style.map(
+            "Success.TButton",
+            background=[("active", "#10B981"), ("disabled", COR["borda"])],
+            foreground=[("active", COR["texto_inv"]), ("disabled", COR["texto_dim"])],
+        )
+
+        # Treeview / Listas tabulares estilo OpenRocket
+        style.configure(
+            "Treeview",
+            background=COR["surface"],
+            fieldbackground=COR["surface"],
+            foreground=COR["texto"],
+            font=FONTE["label"],
+            rowheight=26,
+            borderwidth=1,
+        )
+        style.configure(
+            "Treeview.Heading",
+            background=COR["panel"],
+            foreground=COR["texto_sec"],
+            font=FONTE["sec"],
+            padding=(4, 4),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", COR["azul_soft"])],
+            foreground=[("selected", COR["texto"])],
+        )
+
+        # Barra de progresso
+        style.configure(
+            "Wing.Horizontal.TProgressbar",
+            background=COR["azul_primary"],
+            troughcolor=COR["toolbar"],
+            bordercolor=COR["borda"],
+            thickness=8,
         )
 
     # ----------------------------------------------------------
-    # LAYOUT PRINCIPAL
+    # ESTRUTURA DO LAYOUT PRINCIPAL (OPENROCKET STYLE)
+    # Top Menu / Header -> Toolbar -> PanedWindow (Tabs de Config | Visor Central) -> Statusbar
     # ----------------------------------------------------------
 
     def _cria_layout(self):
-        # Header superior
-        header = tk.Frame(self.root, bg=COR["sidebar"], height=56)
-        header.pack(fill="x")
-        header.pack_propagate(False)
+        # 1. Barra de Menu Superior
+        self._cria_menu_superior()
 
-        left_h = tk.Frame(header, bg=COR["sidebar"])
-        left_h.pack(side="left", padx=20)
-        tk.Label(
-            left_h, text="✈  WINGLABS STUDIO",
-            bg=COR["sidebar"], fg=COR["azul"], font=FONTE["brand"]
-        ).pack(side="left")
-        tk.Label(
-            left_h, text="  |  Pipeline Autônoma XFOIL 2D → PicoGK 3D",
-            bg=COR["sidebar"], fg=COR["texto_sec"], font=FONTE["sub"]
-        ).pack(side="left", pady=(2, 0))
+        # 2. Barra de Ferramentas (Toolbar com ações imediatas e status visual)
+        self._cria_toolbar()
 
-        self.badge_pipeline = tk.Label(
-            header, text="● PRONTO", bg=COR["card"], fg=COR["verde"],
-            font=FONTE["pequena"], padx=10, pady=4
-        )
-        self.badge_pipeline.pack(side="right", padx=20)
+        # 3. Corpo Principal com PanedWindow (Divisória redimensionável estilo OpenRocket)
+        self.paned = ttk.PanedWindow(self.root, orient="horizontal")
+        self.paned.pack(fill="both", expand=True, padx=4, pady=(2, 0))
 
-        tk.Frame(self.root, bg=COR["borda"], height=1).pack(fill="x")
+        # Painel Esquerdo: Notebook com abas de configuração organizadas
+        self.panel_left = ttk.Frame(self.paned, style="Surface.TFrame", width=480)
+        self.panel_left.pack_propagate(False)
+        self.paned.add(self.panel_left, weight=0)
 
-        # Corpo principal: Sidebar esquerda + Área de trabalho direita (sem espaçamento externo/interno)
-        self.body = tk.Frame(self.root, bg=COR["bg"])
-        self.body.pack(fill="both", expand=True, padx=0, pady=0)
+        # Painel Direito: Área de Visualização Principal e Resultados
+        self.panel_right = ttk.Frame(self.paned, style="Surface.TFrame")
+        self.paned.add(self.panel_right, weight=1)
 
-        self.sidebar = tk.Frame(
-            self.body, bg=COR["sidebar"], width=340,
-            highlightbackground=COR["borda"], highlightthickness=1
-        )
-        self.sidebar.pack(side="left", fill="y", padx=0, pady=0)
-        self.sidebar.pack_propagate(False)
+        self._cria_painel_configuracoes(self.panel_left)
+        self._cria_painel_visualizacao(self.panel_right)
 
-        self.workspace = tk.Frame(self.body, bg=COR["bg"])
-        self.workspace.pack(side="left", fill="both", expand=True, padx=0, pady=0)
-
-        self._cria_sidebar()
-        self._cria_workspace()
+        # 4. Barra de Status Inferior (Status, progresso e mensagens)
+        self._cria_statusbar()
 
     # ----------------------------------------------------------
-    # SIDEBAR ESQUERDA (INPUTS & PIPELINE)
+    # MENU SUPERIOR
     # ----------------------------------------------------------
 
-    def _cria_sidebar(self):
-        # Rodapé fixo da Sidebar (sempre visível mesmo em telas menores)
-        act_divider = tk.Frame(self.sidebar, bg=COR["borda"], height=1)
-        act_divider.pack(side="bottom", fill="x")
+    def _cria_menu_superior(self):
+        menubar = tk.Menu(self.root, bg=COR["surface"], fg=COR["texto"])
+        
+        # Menu Arquivo
+        menu_arquivo = tk.Menu(menubar, tearoff=0, bg=COR["surface"], fg=COR["texto"])
+        menu_arquivo.add_command(label="Executar Otimização (Ctrl+Enter)", command=self._iniciar_analise)
+        menu_arquivo.add_command(label="Cancelar Processo (Esc)", command=self._cancelar_analise)
+        menu_arquivo.add_separator()
+        menu_arquivo.add_command(label="Exportar Perfil SVG...", command=lambda: self._exportar("svg"))
+        menu_arquivo.add_command(label="Exportar Coordenadas DAT...", command=lambda: self._exportar("dat"))
+        menu_arquivo.add_command(label="Exportar Metadados JSON...", command=lambda: self._exportar("json"))
+        menu_arquivo.add_command(label="Exportar Pacote 2D Completo...", command=lambda: self._exportar("all"))
+        menu_arquivo.add_separator()
+        menu_arquivo.add_command(label="Gerar Geometria 3D STL...", command=self._gerar_3d_selecionada)
+        menu_arquivo.add_separator()
+        menu_arquivo.add_command(label="Sair", command=self._ao_fechar)
+        menubar.add_cascade(label="Arquivo", menu=menu_arquivo)
 
-        act_box = tk.Frame(self.sidebar, bg=COR["sidebar"], padx=10, pady=6)
-        act_box.pack(side="bottom", fill="x")
+        # Menu Editar
+        menu_editar = tk.Menu(menubar, tearoff=0, bg=COR["surface"], fg=COR["texto"])
+        menu_editar.add_command(label="Restaurar Parâmetros Padrão", command=self._resetar_padrao)
+        menu_editar.add_command(label="Recalcular Estações da Asa", command=lambda: self._recalcular_secoes_base(redraw=True))
+        menubar.add_cascade(label="Editar", menu=menu_editar)
 
-        tk.Checkbutton(
-            act_box,
-            text="Pipeline autônoma: gerar STL 3D ao concluir",
-            variable=self.auto_pipeline,
-            bg=COR["sidebar"], fg=COR["texto_sec"],
-            selectcolor=COR["card"], activebackground=COR["sidebar"],
-            activeforeground=COR["texto"], font=FONTE["pequena"],
-        ).pack(anchor="w", pady=(0, 4))
+        # Menu Visualização
+        menu_view = tk.Menu(menubar, tearoff=0, bg=COR["surface"], fg=COR["texto"])
+        menu_view.add_command(label="Apenas Perfil 2D", command=lambda: self._selecionar_view_tab(0))
+        menu_view.add_command(label="Apenas Modelo 3D", command=lambda: self._selecionar_view_tab(1))
+        menu_view.add_command(label="Visão Dividida (2D + 3D)", command=lambda: self._selecionar_view_tab(2))
+        menubar.add_cascade(label="Exibir", menu=menu_view)
 
-        self.btn_calcular = ttk.Button(
-            act_box, text="▶  EXECUTAR OTIMIZAÇÃO (Ctrl+Enter)",
+        # Menu Ajuda
+        menu_ajuda = tk.Menu(menubar, tearoff=0, bg=COR["surface"], fg=COR["texto"])
+        menu_ajuda.add_command(label="Sobre WingLabs Studio", command=self._mostrar_sobre)
+        menubar.add_cascade(label="Ajuda", menu=menu_ajuda)
+
+        self.root.config(menu=menubar)
+
+    # ----------------------------------------------------------
+    # BARRA DE FERRAMENTAS (TOOLBAR)
+    # ----------------------------------------------------------
+
+    def _cria_toolbar(self):
+        tb = tk.Frame(self.root, bg=COR["toolbar"], height=44, bd=1, relief="solid")
+        tb.pack(fill="x", padx=4, pady=(2, 0))
+        tb.pack_propagate(False)
+
+        # Grupo Esquerdo: Título & Ações Principais
+        left_grp = tk.Frame(tb, bg=COR["toolbar"])
+        left_grp.pack(side="left", padx=8, pady=4)
+
+        tk.Label(
+            left_grp, text="✈ WingLabs Studio",
+            bg=COR["toolbar"], fg=COR["azul_primary"], font=FONTE["brand"]
+        ).pack(side="left", padx=(0, 12))
+
+        # Divisória vertical
+        tk.Frame(left_grp, bg=COR["borda_forte"], width=1, height=24).pack(side="left", padx=(0, 10))
+
+        self.btn_tb_exec = ttk.Button(
+            left_grp, text="▶  Executar Otimização",
             style="Primary.TButton", command=self._iniciar_analise
         )
-        self.btn_calcular.pack(fill="x", pady=(0, 4))
+        self.btn_tb_exec.pack(side="left", padx=(0, 4))
 
-        ttk.Button(
-            act_box, text="↺  Restaurar padrões",
-            style="Ghost.TButton", command=self._resetar_padrao
-        ).pack(fill="x")
-
-        self.progresso = ttk.Progressbar(
-            act_box, style="Wing.Horizontal.TProgressbar", mode="determinate", maximum=100
+        self.btn_tb_reset = ttk.Button(
+            left_grp, text="↺  Padrões",
+            style="Tool.TButton", command=self._resetar_padrao
         )
-        self.progresso.pack(fill="x", pady=(6, 2))
-        self.lbl_status = tk.Label(
-            act_box, text="Pronto para iniciar.", bg=COR["sidebar"],
-            fg=COR["texto_dim"], font=FONTE["pequena"], anchor="w"
+        self.btn_tb_reset.pack(side="left", padx=(0, 4))
+
+        self.btn_tb_3d = ttk.Button(
+            left_grp, text="⚙  Gerar STL 3D",
+            style="Success.TButton", command=self._gerar_3d_selecionada
         )
-        self.lbl_status.pack(fill="x")
+        self.btn_tb_3d.pack(side="left", padx=(0, 8))
 
-        # Área rolável superior de inputs
-        scroll_container = tk.Frame(self.sidebar, bg=COR["sidebar"])
-        scroll_container.pack(side="top", fill="both", expand=True)
+        # Checkbox pipeline automática na toolbar
+        tk.Checkbutton(
+            left_grp,
+            text="Pipeline 3D Automática",
+            variable=self.auto_pipeline,
+            bg=COR["toolbar"], fg=COR["texto"],
+            selectcolor=COR["surface"], activebackground=COR["toolbar"],
+            activeforeground=COR["texto"], font=FONTE["pequena"],
+        ).pack(side="left", padx=4)
 
-        self.canvas_sb = tk.Canvas(scroll_container, bg=COR["sidebar"], highlightthickness=0)
-        sb = ttk.Scrollbar(scroll_container, orient="vertical", command=self.canvas_sb.yview, style="Vertical.TScrollbar")
-        self.frame_sb = tk.Frame(self.canvas_sb, bg=COR["sidebar"])
+        # Grupo Direito: Indicador de Estado / Badge
+        right_grp = tk.Frame(tb, bg=COR["toolbar"])
+        right_grp.pack(side="right", padx=8, pady=4)
 
-        self.frame_sb.bind(
-            "<Configure>",
-            lambda e: self.canvas_sb.configure(scrollregion=self.canvas_sb.bbox("all")),
+        self.badge_pipeline = tk.Label(
+            right_grp, text="● PRONTO", bg=COR["surface"], fg=COR["verde"],
+            font=FONTE["label_bold"], bd=1, relief="solid", padx=10, pady=3
         )
-        win_id = self.canvas_sb.create_window((0, 0), window=self.frame_sb, anchor="nw")
-        self.canvas_sb.bind(
-            "<Configure>",
-            lambda e: self.canvas_sb.itemconfigure(win_id, width=e.width),
-        )
-        self.canvas_sb.configure(yscrollcommand=sb.set)
-        self.canvas_sb.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        self.badge_pipeline.pack(side="right")
 
-        p = self.frame_sb
+    # ----------------------------------------------------------
+    # PAINEL ESQUERDO: ABAS DE CONFIGURAÇÃO (ESTILO OPENROCKET)
+    # Aba 1: Voo & Otimização
+    # Aba 2: Geometria Alar 3D
+    # Aba 3: Estações / Seções
+    # Aba 4: XFOIL & Parâmetros Avançados
+    # ----------------------------------------------------------
 
-        # Seletor de Modo de Busca
-        card_modo = self._card(p, "MODO DE OTIMIZAÇÃO (MÓDULO 1)")
-        seg = tk.Frame(card_modo, bg=COR["card"])
-        seg.pack(fill="x", padx=10, pady=(4, 5))
+    def _cria_painel_configuracoes(self, parent: ttk.Frame):
+        container = tk.Frame(parent, bg=COR["surface"], bd=1, relief="solid")
+        container.pack(fill="both", expand=True)
+
+        # Cabeçalho da seção
+        hdr = tk.Frame(container, bg=COR["panel"], padx=10, pady=6)
+        hdr.pack(fill="x")
+        tk.Label(
+            hdr, text="PARÂMETROS DO PROJETO",
+            bg=COR["panel"], fg=COR["texto_sec"], font=FONTE["sec"]
+        ).pack(side="left")
+
+        # Notebook de abas OpenRocket
+        self.nb_config = ttk.Notebook(container, style="OpenRocket.TNotebook")
+        self.nb_config.pack(fill="both", expand=True, padx=2, pady=2)
+
+        tab_voo = ttk.Frame(self.nb_config, style="Surface.TFrame")
+        tab_geom = ttk.Frame(self.nb_config, style="Surface.TFrame")
+        tab_sec = ttk.Frame(self.nb_config, style="Surface.TFrame")
+        tab_adv = ttk.Frame(self.nb_config, style="Surface.TFrame")
+
+        self.nb_config.add(tab_voo, text="1. Voo & Carga")
+        self.nb_config.add(tab_geom, text="2. Geometria 3D")
+        self.nb_config.add(tab_sec, text="3. Seções Alares")
+        self.nb_config.add(tab_adv, text="4. XFOIL & Busca")
+
+        self._cria_aba_voo(tab_voo)
+        self._cria_aba_geometria(tab_geom)
+        self._cria_aba_secoes(tab_sec)
+        self._cria_aba_avancado(tab_adv)
+
+    # --- ABA 1: VOO & CARGA ---
+    def _cria_aba_voo(self, parent: ttk.Frame):
+        p = self._cria_scrollable_container(parent)
+
+        # Card: Modo de Dimensionamento
+        sec_modo = self._openrocket_group(p, "Critério de Dimensionamento")
+        seg = tk.Frame(sec_modo, bg=COR["surface"])
+        seg.pack(fill="x", padx=10, pady=6)
 
         self.btn_modo_payload = tk.Button(
-            seg, text="Carga / Peso (kg)", relief="flat", cursor="hand2",
-            font=FONTE["sec"], pady=4,
-            command=lambda: self._set_modo("payload"),
+            seg, text="Massa / Carga Paga (kg)", relief="groove", bd=2, cursor="hand2",
+            font=FONTE["sec"], pady=5, command=lambda: self._set_modo("payload"),
         )
-        self.btn_modo_payload.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        self.btn_modo_payload.pack(side="left", fill="x", expand=True, padx=(0, 4))
 
         self.btn_modo_cl = tk.Button(
-            seg, text="CL Alvo Fixo", relief="flat", cursor="hand2",
-            font=FONTE["sec"], pady=4,
-            command=lambda: self._set_modo("target_cl"),
+            seg, text="Coeficiente CL Alvo Fixo", relief="groove", bd=2, cursor="hand2",
+            font=FONTE["sec"], pady=5, command=lambda: self._set_modo("target_cl"),
         )
-        self.btn_modo_cl.pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self.btn_modo_cl.pack(side="left", fill="x", expand=True, padx=(4, 0))
 
-        # Cenário de Voo
-        self.vars_voo: dict[str, tk.StringVar] = {}
-        card_voo = self._card(p, "CENÁRIO DE VOO")
-        grid_voo = tk.Frame(card_voo, bg=COR["card"])
-        grid_voo.pack(fill="x", padx=10, pady=(4, 2))
-        grid_voo.columnconfigure(0, weight=1)
-        grid_voo.columnconfigure(1, weight=1)
+        # Card: Condições Atmosféricas
+        sec_atmo = self._openrocket_group(p, "Condições Operacionais de Voo")
+        grid_v = tk.Frame(sec_atmo, bg=COR["surface"])
+        grid_v.pack(fill="x", padx=8, pady=4)
+        grid_v.columnconfigure(0, weight=1)
+        grid_v.columnconfigure(1, weight=1)
 
-        for idx_v, (key, label, default) in enumerate([("altitude", "Altitude (m)", "1500"), ("velocity", "Velocidade (m/s)", "60")]):
-            self._campo_grid(grid_voo, key, label, default, 0, idx_v, self.vars_voo, self._atualiza_dados)
+        self._campo_grid(grid_v, "altitude", "Altitude de Voo (m)", "1500", 0, 0, self.vars_voo, self._atualiza_dados)
+        self._campo_grid(grid_v, "velocity", "Velocidade de Cruzeiro (m/s)", "60", 0, 1, self.vars_voo, self._atualiza_dados)
 
-        self.frame_payload_input = tk.Frame(card_voo, bg=COR["card"])
-        self._campo(self.frame_payload_input, "payload_kg", "Peso da Carga / Massa (kg)", "120", self.vars_voo, self._atualiza_dados)
+        self.frame_payload_input = tk.Frame(sec_atmo, bg=COR["surface"])
+        self._campo(self.frame_payload_input, "payload_kg", "Massa Total / Carga (kg)", "120", self.vars_voo, self._atualiza_dados)
 
-        self.frame_cl_input = tk.Frame(card_voo, bg=COR["card"])
-        self._campo(self.frame_cl_input, "target_cl", "CL Alvo", "0.8", self.vars_voo, self._atualiza_dados)
+        self.frame_cl_input = tk.Frame(sec_atmo, bg=COR["surface"])
+        self._campo(self.frame_cl_input, "target_cl", "Coeficiente de Sustentação Alvo (CL)", "0.8", self.vars_voo, self._atualiza_dados)
 
-        # Resumo Atmosférico + CL Requerido ao vivo (sempre abaixo dos inputs de voo)
-        self.atm_box = tk.Frame(card_voo, bg=COR["surface"], padx=8, pady=4)
-        self.atm_box.pack(fill="x", padx=10, pady=(3, 5))
-        self.lbl_re   = self._mini_kv(self.atm_box, "Reynolds", "—")
-        self.lbl_mach = self._mini_kv(self.atm_box, "Mach", "—")
-        self.lbl_rho  = self._mini_kv(self.atm_box, "ρ Ar (kg/m³)", "—")
-        self.lbl_area = self._mini_kv(self.atm_box, "Área Alar S", "—")
-        self.lbl_clreq = self._mini_kv(self.atm_box, "CL Mín. Carga", "—", COR["verde"])
+        # Card: Painel de Resultados Atmosféricos em Tempo Real
+        sec_calc = self._openrocket_group(p, "Diagnóstico Atmosférico & Requisitos")
+        box_calc = tk.Frame(sec_calc, bg=COR["panel"], bd=1, relief="solid", padx=8, pady=6)
+        box_calc.pack(fill="x", padx=10, pady=6)
 
-        # Geometria 3D da Asa (Seção recolhível — Tempo real + Módulo 2)
-        self.vars_3d: dict[str, tk.StringVar] = {}
-        outer_3d = tk.Frame(p, bg=COR["borda"])
-        outer_3d.pack(fill="x", padx=0, pady=0)
-        card_3d = tk.Frame(outer_3d, bg=COR["card"])
-        card_3d.pack(fill="x", padx=0, pady=(0, 1))
+        self.lbl_re = self._mini_kv(box_calc, "Número de Reynolds (Re)", "—")
+        self.lbl_mach = self._mini_kv(box_calc, "Número de Mach (M)", "—")
+        self.lbl_rho = self._mini_kv(box_calc, "Densidade do Ar ρ (kg/m³)", "—")
+        self.lbl_area = self._mini_kv(box_calc, "Área Projetada da Asa S", "—")
+        self.lbl_clreq = self._mini_kv(box_calc, "CL Requerido para Sustentação", "—", COR["azul_primary"])
 
-        hdr_3d_card = tk.Frame(card_3d, bg=COR["card"], cursor="hand2")
-        hdr_3d_card.pack(fill="x")
-        self.lbl_toggle_3d = tk.Label(
-            hdr_3d_card, text="▸  GEOMETRIA 3D DA ASA (MÓDULO 2)", bg=COR["card"], fg=COR["azul"],
-            font=FONTE["pequena"], padx=10, pady=6, cursor="hand2"
-        )
-        self.lbl_toggle_3d.pack(side="left")
-        self.lbl_resumo_3d = tk.Label(
-            hdr_3d_card, text="5000mm · 1200→700mm", bg=COR["card"], fg=COR["texto_dim"],
-            font=FONTE["pequena"], padx=8, cursor="hand2"
-        )
-        self.lbl_resumo_3d.pack(side="right")
-        for w_hdr in (hdr_3d_card, self.lbl_toggle_3d, self.lbl_resumo_3d):
-            w_hdr.bind("<Button-1>", lambda _e: self._toggle_geometria_3d())
+    # --- ABA 2: GEOMETRIA ALAR 3D ---
+    def _cria_aba_geometria(self, parent: ttk.Frame):
+        p = self._cria_scrollable_container(parent)
 
-        tk.Frame(card_3d, bg=COR["borda"], height=1).pack(fill="x", padx=10)
+        sec_plan = self._openrocket_group(p, "Plano de Forma da Asa")
+        g1 = tk.Frame(sec_plan, bg=COR["surface"])
+        g1.pack(fill="x", padx=8, pady=4)
+        g1.columnconfigure(0, weight=1)
+        g1.columnconfigure(1, weight=1)
 
-        self.body_3d = tk.Frame(card_3d, bg=COR["card"])
-
-        grid3d = tk.Frame(self.body_3d, bg=COR["card"])
-        grid3d.pack(fill="x", padx=10, pady=(4, 5))
-        grid3d.columnconfigure(0, weight=1)
-        grid3d.columnconfigure(1, weight=1)
-
-        campos_3d = [
-            ("span_mm", "Envergadura (mm)", "5000", 0, 0),
-            ("root_chord_mm", "Corda Raiz (mm)", "1200", 0, 1),
-            ("tip_chord_mm", "Corda Ponta (mm)", "700", 1, 0),
-            ("wing_sweep_deg", "Enflechamento (°)", "0", 1, 1),
-            ("tip_twist_deg", "Torção Ponta (°)", "0", 2, 0),
-            ("wing_dihedral_deg", "Diedro (°)", "0", 2, 1),
-            ("section_size_mm", "Tam. Seção (mm)", "100", 3, 0),
-            ("voxel_size_mm", "Voxel (mm)", "1.0", 3, 1),
-            ("shell_thickness_mm", "Casca Oca (mm, 0=sólida)", "0", 4, 0),
-            ("tip_chanfer_deg", "Chanfro Ponta (°)", "0", 4, 1),
-            ("tip_cap_radius_mm", "Raio Ponta Cil. (mm)", "20", 5, 0),
+        campos_g1 = [
+            ("span_mm", "Envergadura Total (mm)", "5000", 0, 0),
+            ("root_chord_mm", "Corda na Raiz (mm)", "1200", 0, 1),
+            ("tip_chord_mm", "Corda na Ponta (mm)", "700", 1, 0),
+            ("taper_ratio", "Afilamento (λ = ct/cr)", "0.583", 1, 1),
+            ("aspect_ratio", "Alongamento (AR)", "5.26", 2, 0),
+            ("wing_sweep_deg", "Enflechamento (°)", "0", 2, 1),
+            ("tip_twist_deg", "Torção Geométrica (°)", "0", 3, 0),
+            ("wing_dihedral_deg", "Ângulo de Diedro (°)", "0", 3, 1),
         ]
-        for key, label, default, r, c in campos_3d:
-            self._campo_grid(grid3d, key, label, default, r, c, self.vars_3d, lambda k=key: self._ao_editar_3d(k))
+        for key, lbl, dft, r, c in campos_g1:
+            self._campo_grid(g1, key, lbl, dft, r, c, self.vars_3d, lambda k=key: self._ao_editar_3d(k))
 
-        chk_vox_cell = tk.Frame(grid3d, bg=COR["card"])
-        chk_vox_cell.grid(row=5, column=1, sticky="sw", padx=3, pady=(2, 2))
-        tk.Checkbutton(
-            chk_vox_cell,
-            text="Transição Elíptica",
-            variable=self.elliptical_transition,
-            command=lambda: self._ao_editar_3d("elliptical_transition"),
-            bg=COR["card"], fg=COR["texto_sec"],
-            selectcolor=COR["bg"], activebackground=COR["card"],
-            activeforeground=COR["texto"], font=FONTE["pequena"],
-        ).pack(anchor="w")
-        tk.Checkbutton(
-            chk_vox_cell,
-            text="Ponta Cilíndrica / Elíp.",
-            variable=self.rounded_tip_cap,
-            command=lambda: self._ao_editar_3d("rounded_tip_cap"),
-            bg=COR["card"], fg=COR["texto_sec"],
-            selectcolor=COR["bg"], activebackground=COR["card"],
-            activeforeground=COR["texto"], font=FONTE["pequena"],
-        ).pack(anchor="w")
+        sec_ref = self._openrocket_group(p, "Refinamento & Geração PicoGK")
+        g2 = tk.Frame(sec_ref, bg=COR["surface"])
+        g2.pack(fill="x", padx=8, pady=4)
+        g2.columnconfigure(0, weight=1)
+        g2.columnconfigure(1, weight=1)
 
-        chk_row_extra = tk.Frame(self.body_3d, bg=COR["card"])
-        chk_row_extra.pack(fill="x", padx=12, pady=(0, 6))
+        campos_g2 = [
+            ("section_size_mm", "Espaçamento Seções (mm)", "100", 0, 0),
+            ("voxel_size_mm", "Tamanho do Voxel (mm)", "1.0", 0, 1),
+            ("shell_thickness_mm", "Espessura Casca (mm, 0=sólida)", "0", 1, 0),
+            ("tip_chanfer_deg", "Chanfro da Ponta (°)", "0", 1, 1),
+            ("tip_cap_radius_mm", "Raio de Curvatura Ponta (mm)", "20", 2, 0),
+        ]
+        for key, lbl, dft, r, c in campos_g2:
+            self._campo_grid(g2, key, lbl, dft, r, c, self.vars_3d, lambda k=key: self._ao_editar_3d(k))
+
+        sec_opt = self._openrocket_group(p, "Opções de Superfície")
+        f_chk = tk.Frame(sec_opt, bg=COR["surface"])
+        f_chk.pack(fill="x", padx=10, pady=4)
+
         tk.Checkbutton(
-            chk_row_extra,
-            text="Exportar STL Versão de Voxels (Marching Cubes)",
+            f_chk, text="Transição Elíptica entre Seções",
+            variable=self.elliptical_transition, command=lambda: self._ao_editar_3d("elliptical_transition"),
+            bg=COR["surface"], fg=COR["texto"], selectcolor=COR["surface"],
+            activebackground=COR["surface"], activeforeground=COR["texto"], font=FONTE["label"],
+        ).pack(anchor="w", pady=2)
+
+        tk.Checkbutton(
+            f_chk, text="Fechamento de Ponta Cilíndrico/Arredondado",
+            variable=self.rounded_tip_cap, command=lambda: self._ao_editar_3d("rounded_tip_cap"),
+            bg=COR["surface"], fg=COR["texto"], selectcolor=COR["surface"],
+            activebackground=COR["surface"], activeforeground=COR["texto"], font=FONTE["label"],
+        ).pack(anchor="w", pady=2)
+
+        tk.Checkbutton(
+            f_chk, text="Exportar Malha Voxel Adicional (Marching Cubes)",
             variable=self.export_voxel_mesh,
-            bg=COR["card"], fg=COR["texto_sec"],
-            selectcolor=COR["bg"], activebackground=COR["card"],
-            activeforeground=COR["texto"], font=FONTE["pequena"],
-        ).pack(anchor="w")
+            bg=COR["surface"], fg=COR["texto"], selectcolor=COR["surface"],
+            activebackground=COR["surface"], activeforeground=COR["texto"], font=FONTE["label"],
+        ).pack(anchor="w", pady=2)
 
-        # Editor Individual de Seções da Asa (Seção recolhível)
-        outer_sec = tk.Frame(p, bg=COR["borda"])
-        outer_sec.pack(fill="x", padx=0, pady=0)
-        card_sec = tk.Frame(outer_sec, bg=COR["card"])
-        card_sec.pack(fill="x", padx=0, pady=(0, 1))
+    # --- ABA 3: SEÇÕES ALARES ---
+    def _cria_aba_secoes(self, parent: ttk.Frame):
+        p = self._cria_scrollable_container(parent)
 
-        hdr_sec_card = tk.Frame(card_sec, bg=COR["card"], cursor="hand2")
-        hdr_sec_card.pack(fill="x")
-        self.lbl_toggle_secoes = tk.Label(
-            hdr_sec_card, text="▸  EDITOR POR SEÇÃO DA ASA (3D)", bg=COR["card"], fg=COR["azul"],
-            font=FONTE["pequena"], padx=10, pady=6, cursor="hand2"
-        )
-        self.lbl_toggle_secoes.pack(side="left")
-        self.lbl_sec_title = tk.Label(
-            hdr_sec_card, text="20 estações", bg=COR["card"], fg=COR["texto_dim"],
-            font=FONTE["pequena"], padx=8, cursor="hand2"
-        )
-        self.lbl_sec_title.pack(side="right")
-        for w_hdr in (hdr_sec_card, self.lbl_toggle_secoes, self.lbl_sec_title):
-            w_hdr.bind("<Button-1>", lambda _e: self._toggle_secoes_3d())
+        sec_nav = self._openrocket_group(p, "Navegação entre Estações")
+        f_ctrl = tk.Frame(sec_nav, bg=COR["surface"], padx=8, pady=6)
+        f_ctrl.pack(fill="x")
 
-        tk.Frame(card_sec, bg=COR["borda"], height=1).pack(fill="x", padx=10)
+        nav_row = tk.Frame(f_ctrl, bg=COR["surface"])
+        nav_row.pack(fill="x", pady=(0, 6))
 
-        self.body_secoes = tk.Frame(card_sec, bg=COR["card"])
-
-        sec_hdr = tk.Frame(self.body_secoes, bg=COR["card"])
-        sec_hdr.pack(fill="x", padx=10, pady=(4, 3))
-        tk.Label(
-            sec_hdr, text="Selecione ou edite a estação:",
-            bg=COR["card"], fg=COR["texto_sec"], font=FONTE["pequena"]
-        ).pack(side="left")
         tk.Button(
-            sec_hdr, text="↺ Auto", relief="flat", cursor="hand2",
-            bg=COR["surface"], fg=COR["azul"], activebackground=COR["card_hover"],
-            activeforeground=COR["texto"], font=FONTE["pequena"], padx=6, pady=1,
-            command=lambda: self._recalcular_secoes_base(redraw=True),
-        ).pack(side="right")
-
-        nav_sec = tk.Frame(self.body_secoes, bg=COR["card"])
-        nav_sec.pack(fill="x", padx=10, pady=(0, 3))
-        tk.Button(
-            nav_sec, text="◀", relief="flat", cursor="hand2", width=2,
-            bg=COR["surface"], fg=COR["texto"], activebackground=COR["card_hover"],
-            font=FONTE["pequena"], command=lambda: self._nav_secao(-1),
-        ).pack(side="left", padx=(0, 3))
+            nav_row, text="◀", font=FONTE["botao"], width=3,
+            command=lambda: self._nav_secao(-1), bg=COR["toolbar"], fg=COR["texto"]
+        ).pack(side="left", padx=(0, 4))
 
         self.var_sec_combo = tk.StringVar()
         self.cmb_secao = ttk.Combobox(
-            nav_sec, textvariable=self.var_sec_combo, state="readonly", font=FONTE["pequena"]
+            nav_row, textvariable=self.var_sec_combo, state="readonly", font=FONTE["label"]
         )
         self.cmb_secao.pack(side="left", fill="x", expand=True)
         self.cmb_secao.bind("<<ComboboxSelected>>", lambda _e: self._ao_selecionar_combo_secao())
 
         tk.Button(
-            nav_sec, text="▶", relief="flat", cursor="hand2", width=2,
-            bg=COR["surface"], fg=COR["texto"], activebackground=COR["card_hover"],
-            font=FONTE["pequena"], command=lambda: self._nav_secao(1),
-        ).pack(side="left", padx=(3, 0))
+            nav_row, text="▶", font=FONTE["botao"], width=3,
+            command=lambda: self._nav_secao(1), bg=COR["toolbar"], fg=COR["texto"]
+        ).pack(side="left", padx=(4, 0))
 
-        act_sec = tk.Frame(self.body_secoes, bg=COR["card"])
-        act_sec.pack(fill="x", padx=10, pady=(0, 4))
-        tk.Button(
-            act_sec, text="+ Inserir Seção", relief="flat", cursor="hand2",
-            bg=COR["surface"], fg=COR["verde"], activebackground=COR["card_hover"],
-            font=FONTE["pequena"], pady=2, command=self._inserir_secao,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 2))
-        tk.Button(
-            act_sec, text="- Remover Seção", relief="flat", cursor="hand2",
-            bg=COR["surface"], fg=COR["vermelho"], activebackground=COR["card_hover"],
-            font=FONTE["pequena"], pady=2, command=self._remover_secao,
-        ).pack(side="left", fill="x", expand=True, padx=(2, 0))
+        act_row = tk.Frame(f_ctrl, bg=COR["surface"])
+        act_row.pack(fill="x")
 
-        grid_sec = tk.Frame(self.body_secoes, bg=COR["card"])
-        grid_sec.pack(fill="x", padx=10, pady=(0, 8))
-        grid_sec.columnconfigure(0, weight=1)
-        grid_sec.columnconfigure(1, weight=1)
+        ttk.Button(act_row, text="+ Inserir Estação", style="Tool.TButton", command=self._inserir_secao).pack(side="left", fill="x", expand=True, padx=(0, 2))
+        ttk.Button(act_row, text="- Remover Estação", style="Tool.TButton", command=self._remover_secao).pack(side="left", fill="x", expand=True, padx=(2, 2))
+        ttk.Button(act_row, text="↺ Auto Padrão", style="Tool.TButton", command=lambda: self._recalcular_secoes_base(redraw=True)).pack(side="left", fill="x", expand=True, padx=(2, 0))
+
+        sec_vals = self._openrocket_group(p, "Propriedades da Seção Selecionada")
+        g_s = tk.Frame(sec_vals, bg=COR["surface"])
+        g_s.pack(fill="x", padx=8, pady=4)
+        g_s.columnconfigure(0, weight=1)
+        g_s.columnconfigure(1, weight=1)
 
         campos_sec = [
-            ("sec_z_mm", "Posição Z (mm)", "0", 0, 0),
-            ("sec_chord_mm", "Corda Seção (mm)", "1200", 0, 1),
-            ("sec_sweep_x_mm", "Enflech. X (mm)", "0", 1, 0),
-            ("sec_dihedral_y_mm", "Diedro Y (mm)", "0", 1, 1),
-            ("sec_twist_deg", "Torção Seção (°)", "0", 2, 0),
-            ("sec_thickness_pct", "Espessura (%)", "100", 2, 1),
+            ("sec_z_mm", "Posição Z ao Longo da Asa (mm)", "0", 0, 0),
+            ("sec_chord_mm", "Comprimento da Corda (mm)", "1200", 0, 1),
+            ("sec_sweep_x_mm", "Deslocamento X Enflecham. (mm)", "0", 1, 0),
+            ("sec_dihedral_y_mm", "Elevação Y Diedro (mm)", "0", 1, 1),
+            ("sec_twist_deg", "Ângulo de Torção Local (°)", "0", 2, 0),
+            ("sec_thickness_pct", "Fator Escala Espessura (%)", "100", 2, 1),
         ]
-        for key, label, default, r, c in campos_sec:
-            self._campo_grid(grid_sec, key, label, default, r, c, self.vars_sec, self._ao_editar_secao_individual, accent_color=COR["verde"])
+        for key, lbl, dft, r, c in campos_sec:
+            self._campo_grid(g_s, key, lbl, dft, r, c, self.vars_sec, self._ao_editar_secao_individual, accent_color=COR["azul_primary"])
 
-        # Busca & XFOIL (Seção recolhível para reduzir carga cognitiva inicial)
-        self.vars_busca: dict[str, tk.StringVar] = {}
-        outer_busca = tk.Frame(p, bg=COR["borda"])
-        outer_busca.pack(fill="x", padx=0, pady=0)
-        card_busca = tk.Frame(outer_busca, bg=COR["card"])
-        card_busca.pack(fill="x", padx=0, pady=(0, 1))
+    # --- ABA 4: XFOIL & BUSCA AVANÇADA ---
+    def _cria_aba_avancado(self, parent: ttk.Frame):
+        p = self._cria_scrollable_container(parent)
 
-        hdr_busca = tk.Frame(card_busca, bg=COR["card"], cursor="hand2")
-        hdr_busca.pack(fill="x")
-        self.lbl_toggle_busca = tk.Label(
-            hdr_busca, text="▸  BUSCA & XFOIL (AVANÇADO)", bg=COR["card"], fg=COR["azul"],
-            font=FONTE["pequena"], padx=10, pady=6, cursor="hand2"
-        )
-        self.lbl_toggle_busca.pack(side="left")
-        self.lbl_resumo_busca = tk.Label(
-            hdr_busca, text="α -2°..12° · 240p", bg=COR["card"], fg=COR["texto_dim"],
-            font=FONTE["pequena"], padx=8, cursor="hand2"
-        )
-        self.lbl_resumo_busca.pack(side="right")
-        for w_hdr in (hdr_busca, self.lbl_toggle_busca, self.lbl_resumo_busca):
-            w_hdr.bind("<Button-1>", lambda _e: self._toggle_avancado())
+        sec_xfoil = self._openrocket_group(p, "Parâmetros do Resolvedor XFOIL")
+        g_x = tk.Frame(sec_xfoil, bg=COR["surface"])
+        g_x.pack(fill="x", padx=8, pady=4)
+        g_x.columnconfigure(0, weight=1)
+        g_x.columnconfigure(1, weight=1)
 
-        tk.Frame(card_busca, bg=COR["borda"], height=1).pack(fill="x", padx=10)
-
-        self.body_busca = tk.Frame(card_busca, bg=COR["card"])
-
-        g_b = tk.Frame(self.body_busca, bg=COR["card"])
-        g_b.pack(fill="x", padx=10, pady=(4, 8))
-        g_b.columnconfigure(0, weight=1)
-        g_b.columnconfigure(1, weight=1)
-
-        campos_busca = [
-            ("cl_tolerance", "Tolerância CL (±)", "0.15", 0, 0),
-            ("camber_max", "Camber Máx (0-9)", "6", 0, 1),
-            ("alpha_start", "Alpha Início (°)", "0", 1, 0),
-            ("alpha_end", "Alpha Fim (°)", "0", 1, 1),
-            ("alpha_step", "Passo Alpha (°)", "0.0", 2, 0),
-            ("n_panels", "Painéis XFOIL", "500", 2, 1),
-            ("n_iterations", "Iterações", "200", 3, 0),
-            ("n_threads", "Threads", "6", 3, 1),
+        campos_x = [
+            ("cl_tolerance", "Tolerância CL Requerido (±)", "0.15", 0, 0),
+            ("camber_max", "Camber Máximo Permitido (0-9)", "6", 0, 1),
+            ("alpha_start", "Ângulo α Inicial (°)", "0", 1, 0),
+            ("alpha_end", "Ângulo α Final (°)", "0", 1, 1),
+            ("alpha_step", "Passo de Varredura α (°)", "0.0", 2, 0),
+            ("n_panels", "Resolução em Painéis XFOIL", "500", 2, 1),
+            ("n_iterations", "Limite de Iterações Viscosas", "200", 3, 0),
+            ("n_threads", "Threads Paralelas da CPU", "6", 3, 1),
         ]
-        for key, label, default, r, c in campos_busca:
-            self._campo_grid(g_b, key, label, default, r, c, self.vars_busca, self._atualiza_dados, pady=3)
+        for key, lbl, dft, r, c in campos_x:
+            self._campo_grid(g_x, key, lbl, dft, r, c, self.vars_busca, self._atualiza_dados)
 
-        self._campo(self.body_busca, "espessuras", "Espessuras (%)", "8,10,12,15,18", self.vars_busca, self._atualiza_dados)
+        self._campo(sec_xfoil, "espessuras", "Espessuras Relativas a Testar (% c)", "8,10,12,15,18", self.vars_busca, self._atualiza_dados)
 
-        self.vars_filtros: dict[str, tk.StringVar] = {}
-        g_f = tk.Frame(self.body_busca, bg=COR["card"])
-        g_f.pack(fill="x", padx=10, pady=(2, 8))
+        sec_filt = self._openrocket_group(p, "Filtros Aerodinâmicos Adicionais")
+        g_f = tk.Frame(sec_filt, bg=COR["surface"])
+        g_f.pack(fill="x", padx=8, pady=4)
         g_f.columnconfigure(0, weight=1)
         g_f.columnconfigure(1, weight=1)
-        for idx_f, (key, label, default) in enumerate([("cd_min", "CD mín (0=auto)", "0"), ("eff_max", "CL/CD máx (0=auto)", "0")]):
-            self._campo_grid(g_f, key, label, default, 0, idx_f, self.vars_filtros, self._atualiza_dados, pady=0)
 
-        self._bind_mousewheel(self.frame_sb)
+        for idx_f, (k, l, d) in enumerate([("cd_min", "CD Mínimo Aceitável (0=auto)", "0"), ("eff_max", "CL/CD Máx Teórico (0=auto)", "0")]):
+            self._campo_grid(g_f, k, l, d, 0, idx_f, self.vars_filtros, self._atualiza_dados)
 
     # ----------------------------------------------------------
-    # WORKSPACE DIREITA (TOP 4 CARDS + 2D/3D TEMPO REAL + EXPORTS)
+    # PAINEL DIREITO: VISUALIZAÇÃO PRINCIPAL E RESULTADOS
+    # Estilo OpenRocket: Top 4 Tabela/Cards -> Viewports (Abas 2D/3D/Split) -> Detalhes da Asa
     # ----------------------------------------------------------
 
-    def _cria_workspace(self):
-        w = self.workspace
+    def _cria_painel_visualizacao(self, parent: ttk.Frame):
+        container = tk.Frame(parent, bg=COR["bg"])
+        container.pack(fill="both", expand=True, padx=2, pady=0)
 
-        # 1) Barra Top 4 Asas Selecionáveis (janelas encostadas sem espaçamento)
-        self.top_hdr = tk.Frame(
-            w, bg=COR["surface"], highlightbackground=COR["borda"],
-            highlightthickness=1, padx=12, pady=5
-        )
-        self.top_hdr.pack(fill="x", padx=0, pady=0)
+        # 1. Tabela / Cards de Resultados Selecionáveis (Top 4 Perfis)
+        top_frame = tk.Frame(container, bg=COR["surface"], bd=1, relief="solid")
+        top_frame.pack(fill="x", pady=(0, 4))
+
+        hdr_top = tk.Frame(top_frame, bg=COR["panel"], padx=10, pady=5)
+        hdr_top.pack(fill="x")
         tk.Label(
-            self.top_hdr,
-            text="TOP 4 MELHORES ASAS — Clique ou use Tab + Enter para visualizar em tempo real e exportar",
-            bg=COR["surface"], fg=COR["texto_sec"], font=FONTE["sec"]
+            hdr_top, text="CONFIGURAÇÕES OTIMIZADAS (TOP 4 CANDIDATOS)",
+            bg=COR["panel"], fg=COR["texto_sec"], font=FONTE["sec"]
         ).pack(side="left")
+        tk.Label(
+            hdr_top, text="Selecione um candidato para atualizar o modelo 2D e 3D",
+            bg=COR["panel"], fg=COR["texto_dim"], font=FONTE["pequena"]
+        ).pack(side="right")
 
-        self.cards_frame = tk.Frame(w, bg=COR["bg"])
-        self.cards_frame.pack(fill="x", padx=0, pady=0)
+        self.cards_frame = tk.Frame(top_frame, bg=COR["surface"], padx=4, pady=4)
+        self.cards_frame.pack(fill="x")
         self.top4_widgets: list[dict] = []
 
         for i in range(4):
             self.cards_frame.columnconfigure(i, weight=1, uniform="top4")
             card = tk.Frame(
-                self.cards_frame, bg=COR["card"], highlightbackground=COR["borda"],
-                highlightcolor=COR["azul"], highlightthickness=1, padx=12, pady=8,
-                cursor="hand2", takefocus=1
+                self.cards_frame, bg=COR["panel"], bd=0,
+                highlightbackground=COR["borda"], highlightcolor=COR["azul_focus"],
+                highlightthickness=2, padx=8, pady=6, cursor="hand2", takefocus=1
             )
-            card.grid(row=0, column=i, sticky="nsew", padx=0, pady=0)
+            card.grid(row=0, column=i, sticky="nsew", padx=3, pady=2)
 
-            hdr_row = tk.Frame(card, bg=COR["card"])
+            hdr_row = tk.Frame(card, bg=COR["panel"])
             hdr_row.pack(fill="x")
-            lbl_rank = tk.Label(hdr_row, text=f"#{i+1}", bg=COR["card"], fg=COR["azul"], font=FONTE["sec"])
+            lbl_rank = tk.Label(hdr_row, text=f"Opção #{i+1}", bg=COR["panel"], fg=COR["azul_primary"], font=FONTE["label_bold"])
             lbl_rank.pack(side="left")
-            lbl_tag = tk.Label(hdr_row, text="", bg=COR["card"], fg=COR["verde"], font=FONTE["pequena"])
+            lbl_tag = tk.Label(hdr_row, text="", bg=COR["panel"], fg=COR["verde"], font=FONTE["pequena"])
             lbl_tag.pack(side="right")
 
-            lbl_code = tk.Label(card, text="NACA —", bg=COR["card"], fg=COR["texto"], font=("Consolas", 13, "bold"))
-            lbl_code.pack(anchor="w", pady=(2, 4))
+            lbl_code = tk.Label(card, text="NACA —", bg=COR["panel"], fg=COR["texto"], font=("Segoe UI", 11, "bold"))
+            lbl_code.pack(anchor="w", pady=(2, 2))
 
-            lbl_eff = tk.Label(card, text="CL/CD: —", bg=COR["card"], fg=COR["verde"], font=FONTE["valor"])
+            lbl_eff = tk.Label(card, text="CL/CD: —", bg=COR["panel"], fg=COR["verde"], font=FONTE["valor"])
             lbl_eff.pack(anchor="w")
 
-            lbl_meta = tk.Label(card, text="CL — | CD — | α —", bg=COR["card"], fg=COR["texto_sec"], font=FONTE["pequena"])
-            lbl_meta.pack(anchor="w", pady=(2, 0))
+            lbl_meta = tk.Label(card, text="CL — | CD — | α —", bg=COR["panel"], fg=COR["texto_dim"], font=FONTE["pequena"])
+            lbl_meta.pack(anchor="w", pady=(1, 0))
 
             card.bind("<Return>", lambda e, idx=i: self._selecionar_asa(idx))
             card.bind("<space>", lambda e, idx=i: self._selecionar_asa(idx))
+            card.bind("<FocusIn>", lambda e, idx=i: self._focus_card(idx, True))
+            card.bind("<FocusOut>", lambda e, idx=i: self._focus_card(idx, False))
             for widget in (card, hdr_row, lbl_rank, lbl_tag, lbl_code, lbl_eff, lbl_meta):
-                widget.bind("<Button-1>", lambda e, idx=i: self._selecionar_asa(idx))
+                widget.bind("<Button-1>", lambda e, idx=i, c=card: (c.focus_set(), self._selecionar_asa(idx)))
                 widget.bind("<Enter>", lambda e, idx=i: self._hover_card(idx, True))
                 widget.bind("<Leave>", lambda e, idx=i: self._hover_card(idx, False))
 
@@ -627,118 +704,200 @@ class WingLabsGUI:
                 "tag": lbl_tag, "code": lbl_code, "eff": lbl_eff, "meta": lbl_meta
             })
 
-        # 2) Viewport Split: 2D Airfoil (Esquerda) + 3D Wing Real-Time (Direita)
-        self.view_frame = tk.Frame(w, bg=COR["bg"])
-        self.view_frame.pack(fill="both", expand=True, padx=0, pady=0)
-        self.view_frame.columnconfigure(0, weight=1, uniform="view")
-        self.view_frame.columnconfigure(1, weight=1, uniform="view")
-        self.view_frame.rowconfigure(0, weight=1)
+        # 2. Área Central de Visualização Gráfica com Barra de Alternância (Split / 2D / 3D)
+        view_container = tk.Frame(container, bg=COR["surface"], bd=1, relief="solid")
+        view_container.pack(fill="both", expand=True, pady=(0, 4))
 
-        # Painel 2D
-        self.p2d = tk.Frame(self.view_frame, bg=COR["bg"], highlightbackground=COR["borda"], highlightthickness=1)
-        self.p2d.grid(row=0, column=0, sticky="nsew", padx=0, pady=0)
-        hdr_2d = tk.Frame(self.p2d, bg=COR["surface"])
-        hdr_2d.pack(fill="x")
+        view_header = tk.Frame(view_container, bg=COR["panel"], padx=8, pady=4)
+        view_header.pack(fill="x")
+
         tk.Label(
-            hdr_2d, text="  PERFIL 2D & LINHA DE CAMBER (XFOIL)",
-            bg=COR["surface"], fg=COR["azul"], font=FONTE["sec"], pady=5
-        ).pack(anchor="w")
-        tk.Frame(self.p2d, bg=COR["borda"], height=1).pack(fill="x")
+            view_header, text="VISUALIZAÇÃO DO MODELO",
+            bg=COR["panel"], fg=COR["texto_sec"], font=FONTE["sec"]
+        ).pack(side="left")
 
-        self.fig_2d, self.ax_2d = plt.subplots(figsize=(5.5, 3.6), facecolor=COR["bg"])
-        self.canvas_2d = FigureCanvasTkAgg(self.fig_2d, master=self.p2d)
+        # Seletor de visualização estilo OpenRocket
+        view_btn_box = tk.Frame(view_header, bg=COR["panel"])
+        view_btn_box.pack(side="right")
+
+        self.btn_view_split = tk.Button(
+            view_btn_box, text="Lado a Lado (2D + 3D)", font=FONTE["pequena"],
+            relief="groove", bd=1, padx=8, pady=2, cursor="hand2",
+            command=lambda: self._set_view_mode("split")
+        )
+        self.btn_view_split.pack(side="left", padx=2)
+
+        self.btn_view_2d = tk.Button(
+            view_btn_box, text="Perfil 2D XFOIL", font=FONTE["pequena"],
+            relief="groove", bd=1, padx=8, pady=2, cursor="hand2",
+            command=lambda: self._set_view_mode("2d")
+        )
+        self.btn_view_2d.pack(side="left", padx=2)
+
+        self.btn_view_3d = tk.Button(
+            view_btn_box, text="Modelo 3D PicoGK", font=FONTE["pequena"],
+            relief="groove", bd=1, padx=8, pady=2, cursor="hand2",
+            command=lambda: self._set_view_mode("3d")
+        )
+        self.btn_view_3d.pack(side="left", padx=2)
+
+        # Container interno das viewports
+        self.viewport_body = tk.Frame(view_container, bg=COR["surface"])
+        self.viewport_body.pack(fill="both", expand=True)
+
+        self.split_pane = ttk.PanedWindow(self.viewport_body, orient="horizontal")
+
+        self.frame_2d = tk.Frame(self.viewport_body, bg=COR["surface"])
+        self.frame_3d = tk.Frame(self.viewport_body, bg=COR["surface"])
+
+        # Configura figura 2D (Fundo claro técnico, bordas limpas e alto contraste)
+        self.fig_2d, self.ax_2d = plt.subplots(figsize=(5.0, 3.2), facecolor=COR["surface"])
+        self.canvas_2d = FigureCanvasTkAgg(self.fig_2d, master=self.frame_2d)
         self.w2d = self.canvas_2d.get_tk_widget()
-        self.w2d.configure(bg=COR["bg"], highlightthickness=0, bd=0)
-        self.w2d.pack(fill="both", expand=True, padx=0, pady=0)
+        self.w2d.configure(bg=COR["surface"], highlightthickness=0, bd=0)
+        self.w2d.pack(fill="both", expand=True)
         self._limpa_grafico_2d()
 
-        # Painel 3D
-        self.p3d = tk.Frame(self.view_frame, bg=COR["bg"], highlightbackground=COR["borda"], highlightthickness=1)
-        self.p3d.grid(row=0, column=1, sticky="nsew", padx=0, pady=0)
-        hdr_3d = tk.Frame(self.p3d, bg=COR["surface"])
-        hdr_3d.pack(fill="x")
-        tk.Label(
-            hdr_3d, text="  ASA 3D EM TEMPO REAL (Arraste para girar)",
-            bg=COR["surface"], fg=COR["azul"], font=FONTE["sec"], pady=5
-        ).pack(anchor="w")
-        tk.Frame(self.p3d, bg=COR["borda"], height=1).pack(fill="x")
-
-        self.fig_3d = plt.figure(figsize=(5.5, 3.6), facecolor=COR["bg"])
+        # Configura figura 3D (Arraste para girar)
+        self.fig_3d = plt.figure(figsize=(5.0, 3.2), facecolor=COR["surface"])
         self.ax_3d = self.fig_3d.add_subplot(111, projection="3d")
-        self.canvas_3d = FigureCanvasTkAgg(self.fig_3d, master=self.p3d)
+        self.canvas_3d = FigureCanvasTkAgg(self.fig_3d, master=self.frame_3d)
         self.w3d = self.canvas_3d.get_tk_widget()
-        self.w3d.configure(bg=COR["bg"], highlightthickness=0, bd=0)
-        self.w3d.pack(fill="both", expand=True, padx=0, pady=0)
+        self.w3d.configure(bg=COR["surface"], highlightthickness=0, bd=0)
+        self.w3d.pack(fill="both", expand=True)
 
-        # 3) Barra Inferior: KPIs da Asa Selecionada + Botões de Exportação & Pipeline 3D
-        self.bottom_panel = tk.Frame(
-            w, bg=COR["surface"], highlightbackground=COR["borda"],
-            highlightthickness=1, padx=0, pady=0
-        )
-        self.bottom_panel.pack(fill="x", padx=0, pady=0)
+        self._set_view_mode("split")
 
-        self.kpi_bar = tk.Frame(self.bottom_panel, bg=COR["surface"])
-        self.kpi_bar.pack(fill="x", padx=0, pady=0)
+        # 3. Painel Inferior de KPIs da Asa Ativa & Barra de Ações de Exportação
+        bot_frame = tk.Frame(container, bg=COR["surface"], bd=1, relief="solid", padx=8, pady=6)
+        bot_frame.pack(fill="x")
+
+        # Grade de KPIs
+        self.kpi_bar = tk.Frame(bot_frame, bg=COR["panel"], bd=1, relief="solid")
+        self.kpi_bar.pack(fill="x", pady=(0, 6))
         self.kpi_labels: dict[str, tk.Label] = {}
-        self.kpi_boxes: list[tk.Frame] = []
         kpi_defs = [
-            ("Asa Selecionada", "code"),
-            ("CL", "cl"),
-            ("CD", "cd"),
-            ("Eficiência CL/CD", "eff"),
-            ("Ângulo α", "alpha"),
-            ("Sustentação", "lift"),
+            ("Aerofólio Ativo", "code"),
+            ("CL Sustentação", "cl"),
+            ("CD Arrasto", "cd"),
+            ("Eficiência (CL/CD)", "eff"),
+            ("Ângulo Ótimo (α)", "alpha"),
+            ("Capacidade Sustentação", "lift"),
         ]
         for idx_k, (title, key) in enumerate(kpi_defs):
             self.kpi_bar.columnconfigure(idx_k, weight=1, uniform="kpi")
-            box = tk.Frame(
-                self.kpi_bar, bg=COR["card"], highlightbackground=COR["borda"],
-                highlightthickness=1, padx=10, pady=5
-            )
-            box.grid(row=0, column=idx_k, sticky="nsew", padx=0, pady=0)
-            tk.Label(box, text=title, bg=COR["card"], fg=COR["texto_dim"], font=FONTE["pequena"]).pack(anchor="w")
-            lbl = tk.Label(box, text="—", bg=COR["card"], fg=COR["texto"], font=FONTE["kpi"])
+            box = tk.Frame(self.kpi_bar, bg=COR["panel"], padx=8, pady=4)
+            box.grid(row=0, column=idx_k, sticky="nsew")
+            if idx_k > 0:
+                tk.Frame(self.kpi_bar, bg=COR["borda"], width=1).grid(row=0, column=idx_k, sticky="nsw")
+            tk.Label(box, text=title, bg=COR["panel"], fg=COR["texto_dim"], font=FONTE["kpi_lbl"]).pack(anchor="w")
+            lbl = tk.Label(box, text="—", bg=COR["panel"], fg=COR["texto"], font=FONTE["kpi_val"])
             lbl.pack(anchor="w")
             self.kpi_labels[key] = lbl
-            self.kpi_boxes.append(box)
 
-        footer_ctrl = tk.Frame(self.bottom_panel, bg=COR["surface"], padx=10, pady=8)
-        footer_ctrl.pack(fill="x", padx=0, pady=0)
-
-        btn_bar = tk.Frame(footer_ctrl, bg=COR["surface"])
+        # Barra de Botões de Exportação
+        btn_bar = tk.Frame(bot_frame, bg=COR["surface"])
         btn_bar.pack(fill="x")
 
-        for txt, tipo in [("Exportar SVG", "svg"), ("Exportar DAT", "dat"), ("Exportar JSON", "json"), ("Exportar Pacote 2D", "all")]:
-            ttk.Button(btn_bar, text=txt, style="Ghost.TButton", command=lambda t=tipo: self._exportar(t)).pack(side="left", padx=(0, 6))
+        ttk.Button(btn_bar, text="Salvar Perfil (.SVG)", style="Tool.TButton", command=lambda: self._exportar("svg")).pack(side="left", padx=(0, 4))
+        ttk.Button(btn_bar, text="Salvar Coordenadas (.DAT)", style="Tool.TButton", command=lambda: self._exportar("dat")).pack(side="left", padx=(0, 4))
+        ttk.Button(btn_bar, text="Salvar Metadados (.JSON)", style="Tool.TButton", command=lambda: self._exportar("json")).pack(side="left", padx=(0, 4))
+        ttk.Button(btn_bar, text="Exportar Pacote Completo", style="Tool.TButton", command=lambda: self._exportar("all")).pack(side="left", padx=(0, 4))
 
-        self.btn_3d = ttk.Button(
-            btn_bar, text="⚙  Gerar Asa 3D (.STL via PicoGK)",
-            style="Accent.TButton", command=self._gerar_3d_selecionada
-        )
+        self.btn_3d = ttk.Button(btn_bar, text="⚙  Gerar Asa 3D (.STL via PicoGK)", style="Success.TButton", command=self._gerar_3d_selecionada)
         self.btn_3d.pack(side="right")
 
-        # Console compacto da Pipeline
-        self.lbl_log = tk.Label(
-            footer_ctrl, text="Pipeline: selecione uma asa ou execute a otimização.",
-            bg=COR["surface"], fg=COR["texto_sec"], font=FONTE["mono"], anchor="w"
+    def _set_view_mode(self, mode: str):
+        # Desempacota
+        self.split_pane.pack_forget()
+        self.frame_2d.pack_forget()
+        self.frame_3d.pack_forget()
+        for p in self.split_pane.panes():
+            self.split_pane.forget(p)
+
+        # Estilo dos botões de seleção
+        for btn, m in [(self.btn_view_split, "split"), (self.btn_view_2d, "2d"), (self.btn_view_3d, "3d")]:
+            if m == mode:
+                btn.config(bg=COR["azul_primary"], fg=COR["texto_inv"])
+            else:
+                btn.config(bg=COR["panel"], fg=COR["texto"])
+
+        if mode == "split":
+            self.split_pane.pack(fill="both", expand=True)
+            self.split_pane.add(self.frame_2d, weight=1)
+            self.split_pane.add(self.frame_3d, weight=1)
+        elif mode == "2d":
+            self.frame_2d.pack(fill="both", expand=True)
+        elif mode == "3d":
+            self.frame_3d.pack(fill="both", expand=True)
+
+        self.canvas_2d.draw_idle()
+        self.canvas_3d.draw_idle()
+
+    def _selecionar_view_tab(self, idx: int):
+        modes = ["2d", "3d", "split"]
+        if 0 <= idx < len(modes):
+            self._set_view_mode(modes[idx])
+
+    # ----------------------------------------------------------
+    # BARRA DE STATUS INFERIOR
+    # ----------------------------------------------------------
+
+    def _cria_statusbar(self):
+        sb = tk.Frame(self.root, bg=COR["toolbar"], height=28, bd=1, relief="solid")
+        sb.pack(fill="x", side="bottom")
+        sb.pack_propagate(False)
+
+        self.lbl_status = tk.Label(
+            sb, text="Pronto para otimização ou edição de parâmetros.",
+            bg=COR["toolbar"], fg=COR["texto_sec"], font=FONTE["pequena"], anchor="w"
         )
-        self.lbl_log.pack(fill="x", pady=(6, 0))
+        self.lbl_status.pack(side="left", padx=10)
+
+        self.lbl_log = tk.Label(
+            sb, text="", bg=COR["toolbar"], fg=COR["azul_primary"], font=FONTE["mono"], anchor="w"
+        )
+        self.lbl_log.pack(side="left", padx=10, fill="x", expand=True)
+
+        self.progresso = ttk.Progressbar(
+            sb, style="Wing.Horizontal.TProgressbar", mode="determinate", maximum=100, length=180
+        )
+        self.progresso.pack(side="right", padx=10, pady=6)
 
     # ----------------------------------------------------------
-    # HELPERS DE UI
+    # COMPONENTES AUXILIARES DE UI (ESTILO OPENROCKET)
     # ----------------------------------------------------------
 
-    def _card(self, parent, titulo: str) -> tk.Frame:
-        outer = tk.Frame(parent, bg=COR["borda"])
-        outer.pack(fill="x", padx=0, pady=0)
-        inner = tk.Frame(outer, bg=COR["card"])
-        inner.pack(fill="x", padx=0, pady=(0, 1))
-        tk.Label(
-            inner, text=titulo, bg=COR["card"], fg=COR["azul"],
-            font=FONTE["pequena"], padx=10, pady=4
-        ).pack(anchor="w")
-        tk.Frame(inner, bg=COR["borda"], height=1).pack(fill="x", padx=10)
-        return inner
+    def _cria_scrollable_container(self, parent: ttk.Frame) -> tk.Frame:
+        canvas = tk.Canvas(parent, bg=COR["surface"], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        scrollable_frame = tk.Frame(canvas, bg=COR["surface"])
+
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        win_id = canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.bind(
+            "<Configure>",
+            lambda e: canvas.itemconfigure(win_id, width=e.width),
+        )
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self._bind_mousewheel(scrollable_frame, canvas)
+        return scrollable_frame
+
+    def _openrocket_group(self, parent: tk.Frame, titulo: str) -> tk.Frame:
+        """Cria um LabelFrame nítido com cabeçalho limpo no estilo OpenRocket."""
+        lf = tk.LabelFrame(
+            parent, text=f"  {titulo}  ", font=FONTE["label_bold"],
+            bg=COR["surface"], fg=COR["texto_sec"], bd=1, relief="solid",
+            padx=4, pady=4
+        )
+        lf.pack(fill="x", padx=8, pady=6)
+        return lf
 
     def _campo_grid(
         self,
@@ -750,18 +909,18 @@ class WingLabsGUI:
         col: int,
         dic: dict[str, tk.StringVar],
         on_change=None,
-        accent_color: str = COR["azul"],
-        pady: int = 2,
+        accent_color: str = COR["azul_primary"],
+        pady: int = 3,
     ):
-        cell = tk.Frame(parent, bg=COR["card"])
-        cell.grid(row=row, column=col, sticky="ew", padx=3, pady=pady)
-        tk.Label(cell, text=label, bg=COR["card"], fg=COR["texto_sec"], font=FONTE["pequena"]).pack(anchor="w")
+        cell = tk.Frame(parent, bg=COR["surface"])
+        cell.grid(row=row, column=col, sticky="ew", padx=4, pady=pady)
+        tk.Label(cell, text=label, bg=COR["surface"], fg=COR["texto_sec"], font=FONTE["label"]).pack(anchor="w")
         var = tk.StringVar(value=padrao)
         if on_change:
             var.trace_add("write", lambda *_: on_change())
         ent = tk.Entry(
-            cell, textvariable=var, bg=COR["bg"], fg=COR["texto"],
-            insertbackground=accent_color, font=FONTE["entrada"], relief="flat", bd=3,
+            cell, textvariable=var, bg=COR["surface"], fg=COR["texto"],
+            insertbackground=accent_color, font=FONTE["entrada"], relief="solid", bd=1,
             highlightthickness=1, highlightbackground=COR["borda"], highlightcolor=accent_color
         )
         ent.pack(fill="x", pady=(2, 0))
@@ -769,66 +928,58 @@ class WingLabsGUI:
         self.entries[key] = ent
 
     def _campo(self, parent, key: str, label: str, padrao: str, dic: dict, on_change=None):
-        tk.Label(parent, text=label, bg=COR["card"], fg=COR["texto_sec"], font=FONTE["pequena"]).pack(anchor="w", padx=10, pady=(4, 0))
+        tk.Label(parent, text=label, bg=COR["surface"], fg=COR["texto_sec"], font=FONTE["label"]).pack(anchor="w", padx=4, pady=(4, 0))
         var = tk.StringVar(value=padrao)
         if on_change:
             var.trace_add("write", lambda *_: on_change())
         ent = tk.Entry(
-            parent, textvariable=var, bg=COR["bg"], fg=COR["texto"],
-            insertbackground=COR["azul"], font=FONTE["entrada"], relief="flat", bd=3,
-            highlightthickness=1, highlightbackground=COR["borda"], highlightcolor=COR["azul"]
+            parent, textvariable=var, bg=COR["surface"], fg=COR["texto"],
+            insertbackground=COR["azul_primary"], font=FONTE["entrada"], relief="solid", bd=1,
+            highlightthickness=1, highlightbackground=COR["borda"], highlightcolor=COR["azul_primary"]
         )
-        ent.pack(fill="x", padx=10, pady=(2, 4))
+        ent.pack(fill="x", padx=4, pady=(2, 4))
         dic[key] = var
         self.entries[key] = ent
 
-    def _mini_kv(self, parent, k: str, v: str, color: str = COR["azul"]) -> tk.Label:
-        row = tk.Frame(parent, bg=COR["surface"])
-        row.pack(fill="x", pady=1)
-        tk.Label(row, text=f"{k}:", bg=COR["surface"], fg=COR["texto_sec"], font=FONTE["pequena"]).pack(side="left")
-        lbl = tk.Label(row, text=v, bg=COR["surface"], fg=color, font=FONTE["mono"])
+    def _mini_kv(self, parent, k: str, v: str, color: str = COR["texto"]) -> tk.Label:
+        row = tk.Frame(parent, bg=parent["bg"])
+        row.pack(fill="x", pady=2)
+        tk.Label(row, text=f"{k}:", bg=parent["bg"], fg=COR["texto_sec"], font=FONTE["label"]).pack(side="left")
+        lbl = tk.Label(row, text=v, bg=parent["bg"], fg=color, font=FONTE["valor"])
         lbl.pack(side="right")
         return lbl
 
-    def _on_mousewheel(self, event):
-        bbox = self.canvas_sb.bbox("all")
-        if bbox and (bbox[3] - bbox[1]) > self.canvas_sb.winfo_height():
-            self.canvas_sb.yview_scroll(-1 * (event.delta // 120), "units")
+    def _bind_mousewheel(self, widget, canvas):
+        def _on_wheel(e):
+            bbox = canvas.bbox("all")
+            if bbox and (bbox[3] - bbox[1]) > canvas.winfo_height():
+                canvas.yview_scroll(-1 * (e.delta // 120), "units")
 
-    def _bind_mousewheel(self, widget):
-        widget.bind("<MouseWheel>", self._on_mousewheel)
-        for child in widget.winfo_children():
-            self._bind_mousewheel(child)
+        def _on_enter(_e):
+            canvas.bind_all("<MouseWheel>", _on_wheel)
 
-    def _toggle_geometria_3d(self):
-        self.geometria_3d_aberta = not self.geometria_3d_aberta
-        if self.geometria_3d_aberta:
-            self.lbl_toggle_3d.config(text="▾  GEOMETRIA 3D DA ASA (MÓDULO 2)")
-            self.body_3d.pack(fill="x")
-            self._bind_mousewheel(self.body_3d)
+        def _on_leave(_e):
+            canvas.unbind_all("<MouseWheel>")
+
+        canvas.bind("<Enter>", _on_enter)
+        canvas.bind("<Leave>", _on_leave)
+        widget.bind("<Enter>", _on_enter)
+        widget.bind("<Leave>", _on_leave)
+
+    # ----------------------------------------------------------
+    # CONTROLES DE INTERAÇÃO & MODO
+    # ----------------------------------------------------------
+
+    def _focus_card(self, idx: int, focused: bool):
+        if idx >= len(self.top4_widgets):
+            return
+        is_sel = (idx < len(self.top4) and idx == self.selected_idx)
+        w = self.top4_widgets[idx]
+        if focused:
+            w["card"].config(highlightbackground=COR["azul_focus"], highlightcolor=COR["azul_focus"], highlightthickness=2)
         else:
-            self.lbl_toggle_3d.config(text="▸  GEOMETRIA 3D DA ASA (MÓDULO 2)")
-            self.body_3d.pack_forget()
-
-    def _toggle_secoes_3d(self):
-        self.secoes_3d_aberto = not self.secoes_3d_aberto
-        if self.secoes_3d_aberto:
-            self.lbl_toggle_secoes.config(text="▾  EDITOR POR SEÇÃO DA ASA (3D)")
-            self.body_secoes.pack(fill="x")
-            self._bind_mousewheel(self.body_secoes)
-        else:
-            self.lbl_toggle_secoes.config(text="▸  EDITOR POR SEÇÃO DA ASA (3D)")
-            self.body_secoes.pack_forget()
-
-    def _toggle_avancado(self):
-        self.avancado_aberto = not self.avancado_aberto
-        if self.avancado_aberto:
-            self.lbl_toggle_busca.config(text="▾  BUSCA & XFOIL (AVANÇADO)")
-            self.body_busca.pack(fill="x")
-            self._bind_mousewheel(self.body_busca)
-        else:
-            self.lbl_toggle_busca.config(text="▸  BUSCA & XFOIL (AVANÇADO)")
-            self.body_busca.pack_forget()
+            border = COR["azul_primary"] if is_sel else COR["borda"]
+            w["card"].config(highlightbackground=border, highlightcolor=COR["azul_focus"], highlightthickness=2 if is_sel else 1)
 
     def _hover_card(self, idx: int, entering: bool):
         if idx >= len(self.top4_widgets):
@@ -836,10 +987,9 @@ class WingLabsGUI:
         is_sel = (idx < len(self.top4) and idx == self.selected_idx)
         if is_sel:
             return
-        bg = COR["card_hover"] if entering else COR["card"]
-        border = COR["azul_dim"] if entering else COR["borda"]
+        bg = COR["card_hover"] if entering else COR["panel"]
         w = self.top4_widgets[idx]
-        w["card"].config(bg=bg, highlightbackground=border)
+        w["card"].config(bg=bg)
         for k in ("hdr", "rank", "tag", "code", "eff", "meta"):
             w[k].config(bg=bg)
 
@@ -851,19 +1001,15 @@ class WingLabsGUI:
     def _atualiza_modo_ui(self):
         modo = self.search_mode.get()
         if modo == "payload":
-            self.btn_modo_payload.config(bg=COR["azul"], fg="#081018")
-            self.btn_modo_cl.config(bg=COR["surface"], fg=COR["texto_sec"])
+            self.btn_modo_payload.config(bg=COR["azul_primary"], fg=COR["texto_inv"])
+            self.btn_modo_cl.config(bg=COR["panel"], fg=COR["texto"])
             self.frame_cl_input.pack_forget()
-            self.frame_payload_input.pack(fill="x", before=self.atm_box)
+            self.frame_payload_input.pack(fill="x")
         else:
-            self.btn_modo_cl.config(bg=COR["azul"], fg="#081018")
-            self.btn_modo_payload.config(bg=COR["surface"], fg=COR["texto_sec"])
+            self.btn_modo_cl.config(bg=COR["azul_primary"], fg=COR["texto_inv"])
+            self.btn_modo_payload.config(bg=COR["panel"], fg=COR["texto"])
             self.frame_payload_input.pack_forget()
-            self.frame_cl_input.pack(fill="x", before=self.atm_box)
-
-    # ----------------------------------------------------------
-    # LEITURA DE PARÂMETROS & CÁLCULOS AO VIVO
-    # ----------------------------------------------------------
+            self.frame_cl_input.pack(fill="x")
 
     def _marca_campo(self, key: str, valido: bool):
         ent = self.entries.get(key)
@@ -915,7 +1061,7 @@ class WingLabsGUI:
         return params
 
     # ----------------------------------------------------------
-    # GERENCIAMENTO DO EDITOR INDIVIDUAL DE SEÇÕES 3D
+    # GERENCIAMENTO DAS ESTAÇÕES / SEÇÕES DA ASA
     # ----------------------------------------------------------
 
     def _recalcular_secoes_base(self, redraw: bool = True):
@@ -936,7 +1082,6 @@ class WingLabsGUI:
             return
         total = len(self.custom_sections)
         self.selected_section_idx = max(0, min(self.selected_section_idx, total - 1))
-        self.lbl_sec_title.config(text=f"{total} estações")
 
         opcoes = [self._format_sec_label(i, s, total) for i, s in enumerate(self.custom_sections)]
         self.cmb_secao["values"] = opcoes
@@ -1014,6 +1159,10 @@ class WingLabsGUI:
         self.var_sec_combo.set(opcoes[idx])
         self._agenda_preview_3d()
 
+    # ----------------------------------------------------------
+    # LEITURA DE PARÂMETROS & CÁLCULOS DINÂMICOS
+    # ----------------------------------------------------------
+
     def _monta_cond_cfg(self):
         w3d = self._le_wing_3d()
         chord_m = w3d.root_chord_mm / 1000.0
@@ -1077,18 +1226,40 @@ class WingLabsGUI:
                 self.lbl_clreq.config(text=f"{cfg['required_cl']:.4f}")
             else:
                 self.lbl_clreq.config(text=f"{cond.target_cl:.3f} (alvo)")
-            self.lbl_resumo_3d.config(
-                text=f"{w3d.span_mm:.0f}mm · {w3d.root_chord_mm:.0f}→{w3d.tip_chord_mm:.0f}mm"
-            )
-            self.lbl_resumo_busca.config(
-                text=f"α {cfg['alpha_start']:.0f}°..{cfg['alpha_end']:.0f}° · {cfg['n_panels']}p"
-            )
         except Exception:
             self.lbl_re.config(text="erro")
 
-    def _ao_editar_3d(self, key: str = ""):
-        if self._resetando:
+    def _sincroniza_plano_forma(self, key: str):
+        if key not in ("span_mm", "root_chord_mm", "tip_chord_mm", "taper_ratio", "aspect_ratio"):
             return
+        cr = max(5.0, self._f(self.vars_3d, "root_chord_mm", 1200.0))
+        ct = max(2.0, self._f(self.vars_3d, "tip_chord_mm", 700.0))
+        span = max(10.0, self._f(self.vars_3d, "span_mm", 5000.0))
+
+        self._syncing_planform = True
+        try:
+            if key == "taper_ratio":
+                tr = max(pipeline.TAPER_RATIO_MIN, min(pipeline.TAPER_RATIO_MAX, self._f(self.vars_3d, "taper_ratio", ct / cr)))
+                ct = max(2.0, cr * tr)
+                ar = (2.0 * span) / (cr + ct)
+                self.vars_3d["tip_chord_mm"].set(f"{ct:.1f}")
+                self.vars_3d["aspect_ratio"].set(f"{ar:.2f}")
+            elif key == "aspect_ratio":
+                ar = max(pipeline.ASPECT_RATIO_MIN, min(pipeline.ASPECT_RATIO_MAX, self._f(self.vars_3d, "aspect_ratio", (2.0 * span) / (cr + ct))))
+                span = max(10.0, 0.5 * ar * (cr + ct))
+                self.vars_3d["span_mm"].set(f"{span:.1f}")
+            else:
+                tr = ct / cr
+                ar = (2.0 * span) / (cr + ct)
+                self.vars_3d["taper_ratio"].set(f"{tr:.3f}")
+                self.vars_3d["aspect_ratio"].set(f"{ar:.2f}")
+        finally:
+            self._syncing_planform = False
+
+    def _ao_editar_3d(self, key: str = ""):
+        if self._resetando or self._syncing_planform:
+            return
+        self._sincroniza_plano_forma(key)
         if key not in ("voxel_size_mm", "shell_thickness_mm", "tip_chanfer_deg", "tip_cap_radius_mm", "rounded_tip_cap"):
             self._recalcular_secoes_base(redraw=False)
         self._atualiza_dados()
@@ -1105,8 +1276,12 @@ class WingLabsGUI:
         self._desenha_3d_preview(code)
 
     # ----------------------------------------------------------
-    # EXECUÇÃO DA OTIMIZAÇÃO + PIPELINE AUTÔNOMA
+    # EXECUÇÃO DO PROCESSO DE OTIMIZAÇÃO
     # ----------------------------------------------------------
+
+    def _set_3d_buttons_state(self, state: str):
+        self.btn_3d.config(state=state)
+        self.btn_tb_3d.config(state=state)
 
     def _cancelar_analise(self):
         if self.analisando:
@@ -1131,11 +1306,11 @@ class WingLabsGUI:
 
         self.analisando = True
         self.cancel_event.clear()
-        self.btn_calcular.config(text="⏹  CANCELAR OTIMIZAÇÃO (Esc)")
-        self.btn_3d.config(state="disabled")
+        self.btn_tb_exec.config(text="⏹  Cancelar (Esc)")
+        self._set_3d_buttons_state("disabled")
         self.progresso["value"] = 0
-        self._set_badge("● OTIMIZANDO 2D...", COR["amarelo"])
-        self.lbl_status.config(text="Executando XFOIL nos perfis NACA...")
+        self._set_badge("● OTIMIZANDO...", COR["amarelo"])
+        self.lbl_status.config(text="Executando XFOIL na matriz NACA...")
 
         threading.Thread(
             target=self._thread_analise,
@@ -1169,18 +1344,18 @@ class WingLabsGUI:
                     _, done, total, code = msg
                     pct = (done / max(1, total)) * 100.0
                     self.progresso["value"] = pct
-                    self.lbl_status.config(text=f"Testando NACA {code} ({done}/{total})...")
+                    self.lbl_status.config(text=f"Analisando perfil NACA {code} ({done}/{total})...")
                 elif kind == "cancelado":
                     self.analisando = False
-                    self.btn_calcular.config(text="▶  EXECUTAR OTIMIZAÇÃO (Ctrl+Enter)", state="normal")
-                    self.btn_3d.config(state="normal")
+                    self.btn_tb_exec.config(text="▶  Executar Otimização", state="normal")
+                    self._set_3d_buttons_state("normal")
                     self._set_badge("● CANCELADO", COR["amarelo"])
-                    self.lbl_status.config(text="Otimização cancelada pelo usuário.")
+                    self.lbl_status.config(text="Otimização cancelada.")
                     return
                 elif kind == "erro":
                     self.analisando = False
-                    self.btn_calcular.config(text="▶  EXECUTAR OTIMIZAÇÃO (Ctrl+Enter)", state="normal")
-                    self.btn_3d.config(state="normal")
+                    self.btn_tb_exec.config(text="▶  Executar Otimização", state="normal")
+                    self._set_3d_buttons_state("normal")
                     self._set_badge("● ERRO", COR["vermelho"])
                     self.lbl_status.config(text=f"Erro: {msg[1]}")
                     messagebox.showerror("Erro na análise", msg[1])
@@ -1188,12 +1363,12 @@ class WingLabsGUI:
                 elif kind == "ok":
                     _, best_code, result, top4, cond, cfg, w3d = msg
                     self.analisando = False
-                    self.btn_calcular.config(text="▶  EXECUTAR OTIMIZAÇÃO (Ctrl+Enter)", state="normal")
-                    self.btn_3d.config(state="normal")
+                    self.btn_tb_exec.config(text="▶  Executar Otimização", state="normal")
+                    self._set_3d_buttons_state("normal")
                     if result is None or not top4:
                         self._set_badge("● SEM RESULTADO", COR["amarelo"])
-                        self.lbl_status.config(text="Nenhum perfil passou nos filtros.")
-                        messagebox.showwarning("Sem resultado", "Nenhum perfil passou nos filtros. Ajuste alpha, tolerância ou carga.")
+                        self.lbl_status.config(text="Nenhum perfil atendeu aos critérios.")
+                        messagebox.showwarning("Sem resultado", "Nenhum perfil passou nos critérios de sustentação ou tolerância.")
                         return
 
                     self.top4 = top4
@@ -1202,7 +1377,7 @@ class WingLabsGUI:
                     self._atualiza_cards_top4()
                     self._selecionar_asa(0)
                     self.progresso["value"] = 100
-                    self.lbl_status.config(text=f"Concluído! Melhor: NACA {best_code}")
+                    self.lbl_status.config(text=f"Otimização finalizada. Melhor perfil: NACA {best_code}")
 
                     if self.auto_pipeline.get():
                         self._executar_pipeline_3d(0, w3d)
@@ -1214,13 +1389,15 @@ class WingLabsGUI:
                 elif kind == "3d_done":
                     _, ok, out_msg = msg
                     self.gerando_3d = False
-                    self.btn_3d.config(state="normal")
+                    self._set_3d_buttons_state("normal")
                     if ok:
                         self._set_badge("● PIPELINE CONCLUÍDA", COR["verde"])
                         self.lbl_log.config(text=out_msg)
                     else:
-                        self._set_badge("● AVISO 3D", COR["amarelo"])
-                        self.lbl_log.config(text=out_msg)
+                        self._set_badge("● ERRO 3D", COR["vermelho"])
+                        first_line = out_msg.splitlines()[0] if out_msg else "Falha no Módulo 2."
+                        self.lbl_log.config(text=first_line)
+                        messagebox.showerror("Falha no Módulo 2 (PicoGK)", out_msg)
                     return
         except queue.Empty:
             pass
@@ -1229,7 +1406,7 @@ class WingLabsGUI:
             self.root.after(80, self._checa_fila)
 
     # ----------------------------------------------------------
-    # TOP 4 & VISUALIZAÇÃO EM TEMPO REAL
+    # ATUALIZAÇÃO DOS RESULTADOS & PLOTS
     # ----------------------------------------------------------
 
     def _atualiza_cards_top4(self):
@@ -1253,8 +1430,8 @@ class WingLabsGUI:
 
         for i, w in enumerate(self.top4_widgets):
             is_sel = (i == idx)
-            bg = COR["card_active"] if is_sel else COR["card"]
-            border = COR["azul"] if is_sel else COR["borda"]
+            bg = COR["azul_soft"] if is_sel else COR["panel"]
+            border = COR["azul_primary"] if is_sel else COR["borda"]
             w["card"].config(bg=bg, highlightbackground=border, highlightthickness=2 if is_sel else 1)
             w["hdr"].config(bg=bg)
             w["rank"].config(bg=bg)
@@ -1264,7 +1441,7 @@ class WingLabsGUI:
             w["meta"].config(bg=bg)
 
         code, res = self.top4[idx]
-        self.kpi_labels["code"].config(text=f"NACA {code}", fg=COR["azul"])
+        self.kpi_labels["code"].config(text=f"NACA {code}", fg=COR["azul_primary"])
         self.kpi_labels["cl"].config(text=f"{res['cl']:.4f}")
         self.kpi_labels["cd"].config(text=f"{res['cd']:.5f}")
         self.kpi_labels["eff"].config(text=f"{res['efficiency']:.2f}", fg=COR["verde"])
@@ -1272,7 +1449,7 @@ class WingLabsGUI:
         if "lift_kg" in res:
             self.kpi_labels["lift"].config(text=f"{res['lift_kg']:.1f} kgf")
         else:
-            self.kpi_labels["lift"].config(text="Modo CL")
+            self.kpi_labels["lift"].config(text="Modo CL Fixo")
 
         x, y = engine.nacaGenerator(code, n_points=255)
         self._desenha_perfil_2d(x, y, code, res)
@@ -1280,20 +1457,20 @@ class WingLabsGUI:
 
     def _desenha_perfil_2d(self, x, y, code: str, res: dict):
         self.ax_2d.clear()
-        self.fig_2d.patch.set_facecolor(COR["bg"])
-        self.ax_2d.set_facecolor(COR["bg"])
-        self.ax_2d.plot(x, y, color=COR["azul"], linewidth=2.0, label=f"Perfil NACA {code}")
-        self.ax_2d.fill(x, y, alpha=0.18, color=COR["azul"])
+        self.fig_2d.patch.set_facecolor(COR["surface"])
+        self.ax_2d.set_facecolor(COR["surface"])
+        self.ax_2d.plot(x, y, color=COR["azul_primary"], linewidth=2.2, label=f"Perfil NACA {code}")
+        self.ax_2d.fill(x, y, alpha=0.15, color=COR["azul_primary"])
 
         # Linha de corda e linha de curvatura média (camber)
-        self.ax_2d.plot([0.0, 1.0], [0.0, 0.0], color=COR["texto_dim"], linewidth=0.9, linestyle=":", label="Corda (x/c)")
+        self.ax_2d.plot([0.0, 1.0], [0.0, 0.0], color=COR["borda_forte"], linewidth=1.0, linestyle=":", label="Linha de Corda (x/c)")
         mid = len(x) // 2
         x_u, y_u = x[:mid + 1][::-1], y[:mid + 1][::-1]
         x_l, y_l = x[mid:], y[mid:]
         if len(x_u) == len(x_l):
             self.ax_2d.plot(
                 (x_u + x_l) * 0.5, (y_u + y_l) * 0.5,
-                color=COR["verde"], linewidth=1.2, linestyle="--", alpha=0.85, label="Linha de Camber"
+                color=COR["verde"], linewidth=1.4, linestyle="--", alpha=0.9, label="Linha de Curvatura (Camber)"
             )
 
         t_pct = int(code[2:4])
@@ -1302,24 +1479,24 @@ class WingLabsGUI:
         self.ax_2d.text(
             0.02, 0.92,
             f"Espessura máx: {t_pct}%  |  Camber: {m_pct}% em {p_dec}% c  |  Cm: {res.get('cm', 0.0):.3f}",
-            transform=self.ax_2d.transAxes, color=COR["texto_sec"], fontsize=8
+            transform=self.ax_2d.transAxes, color=COR["texto_sec"], fontsize=8, fontweight="bold"
         )
 
         self.ax_2d.update_datalim([(-0.05, -0.25), (1.05, 0.28)])
         self.ax_2d.set_xlim(-0.05, 1.05)
         self.ax_2d.set_aspect("equal", adjustable="datalim")
         self.ax_2d.autoscale_view(scalex=False, scaley=True)
-        self.ax_2d.grid(True, alpha=0.22, color=COR["borda"])
-        self.ax_2d.set_xlabel("Posição ao longo da corda (x/c)", color=COR["texto_sec"], fontsize=8, labelpad=4)
-        self.ax_2d.set_ylabel("Espessura (y/c)", color=COR["texto_sec"], fontsize=8, labelpad=2)
-        self.ax_2d.tick_params(colors=COR["texto_dim"], labelsize=8)
-        self.ax_2d.legend(loc="lower right", facecolor=COR["card"], edgecolor=COR["borda"], labelcolor=COR["texto_sec"], fontsize=7.5)
+        self.ax_2d.grid(True, alpha=0.35, color=COR["borda"], linestyle="-")
+        self.ax_2d.set_xlabel("Posição Normalizada ao Longo da Corda (x/c)", color=COR["texto_sec"], fontsize=8, labelpad=4)
+        self.ax_2d.set_ylabel("Espessura Relativa (y/c)", color=COR["texto_sec"], fontsize=8, labelpad=2)
+        self.ax_2d.tick_params(colors=COR["texto_sec"], labelsize=8)
+        self.ax_2d.legend(loc="lower right", facecolor=COR["panel"], edgecolor=COR["borda"], labelcolor=COR["texto"], fontsize=8)
         for sp in self.ax_2d.spines.values():
             sp.set_visible(True)
             sp.set_edgecolor(COR["borda"])
         self.ax_2d.set_title(
-            f"NACA {code}  |  CL={res['cl']:.3f}  CD={res['cd']:.4f}  CL/CD={res['efficiency']:.1f}  α={res['alpha_opt']:.1f}°",
-            color=COR["texto"], fontsize=9, pad=8
+            f"Perfil Aerodinâmico NACA {code}  |  CL={res['cl']:.3f}  CD={res['cd']:.4f}  CL/CD={res['efficiency']:.1f}  α={res['alpha_opt']:.1f}°",
+            color=COR["texto"], fontsize=9, fontweight="bold", pad=8
         )
         self.fig_2d.subplots_adjust(left=0.12, right=0.97, top=0.90, bottom=0.13)
         self.canvas_2d.draw_idle()
@@ -1327,17 +1504,17 @@ class WingLabsGUI:
     def _limpa_grafico_2d(self):
         self.ax_2d.clear()
         self.ax_2d.set_aspect("auto")
-        self.fig_2d.patch.set_facecolor(COR["bg"])
-        self.ax_2d.set_facecolor(COR["bg"])
+        self.fig_2d.patch.set_facecolor(COR["surface"])
+        self.ax_2d.set_facecolor(COR["surface"])
         for sp in self.ax_2d.spines.values():
             sp.set_visible(False)
         self.ax_2d.text(
-            0.5, 0.52, "Execute a otimização (Ctrl+Enter) para analisar os perfis 2D",
+            0.5, 0.52, "Execute a Otimização para Visualizar o Perfil Selecionado",
             transform=self.ax_2d.transAxes, ha="center", va="center",
-            color=COR["texto_sec"], fontsize=9, fontweight="bold"
+            color=COR["texto"], fontsize=10, fontweight="bold"
         )
         self.ax_2d.text(
-            0.5, 0.42, "Os 4 melhores aerofólios segundo CL/CD serão exibidos nos cards acima",
+            0.5, 0.42, "Os perfis serão avaliados no XFOIL e exibidos em alta resolução.",
             transform=self.ax_2d.transAxes, ha="center", va="center",
             color=COR["texto_dim"], fontsize=8
         )
@@ -1348,11 +1525,11 @@ class WingLabsGUI:
 
     def _estiliza_eixo_3d(self):
         for axis in (self.ax_3d.xaxis, self.ax_3d.yaxis, self.ax_3d.zaxis):
-            axis.pane.set_facecolor(COR["card"])
+            axis.pane.set_facecolor(COR["panel"])
             axis.pane.set_edgecolor(COR["borda"])
-            axis.pane.set_alpha(0.55)
+            axis.pane.set_alpha(0.8)
             axis._axinfo["grid"]["color"] = COR["borda"]
-            axis._axinfo["grid"]["linewidth"] = 0.5
+            axis._axinfo["grid"]["linewidth"] = 0.6
 
     def _desenha_3d_preview(self, code: str):
         try:
@@ -1361,30 +1538,30 @@ class WingLabsGUI:
             Xg, Yg, Zg = pipeline.build_wing_preview_mesh(x, y, w3d, n_sections=14, n_profile_pts=60)
 
             self.ax_3d.clear()
-            self.fig_3d.patch.set_facecolor(COR["bg"])
-            self.ax_3d.set_facecolor(COR["bg"])
+            self.fig_3d.patch.set_facecolor(COR["surface"])
+            self.ax_3d.set_facecolor(COR["surface"])
             self._estiliza_eixo_3d()
 
-            # Plota asa com envergadura no eixo Y visual e espessura no Z visual para melhor leitura 3D
+            # Superfície com tonalidade azul Dark Aerospace CAD e arestas nítidas
             self.ax_3d.plot_surface(
                 Xg, Zg, Yg,
-                color=COR["azul"], alpha=0.88, edgecolor="#0F2A3F", linewidth=0.25, antialiased=True
+                color=COR["azul_primary"], alpha=0.85, edgecolor=COR["azul_hover"], linewidth=0.25, antialiased=True
             )
 
-            # Destaca em verde a seção atualmente selecionada no editor individual de seções
+            # Destaca em verde a estação de controle selecionada
             if self.custom_sections and 0 <= self.selected_section_idx < min(len(self.custom_sections), Xg.shape[0]):
                 si = self.selected_section_idx
                 self.ax_3d.plot(
                     Xg[si, :], Zg[si, :], Yg[si, :],
-                    color=COR["verde"], linewidth=1.8, zorder=10
+                    color=COR["verde"], linewidth=2.0, zorder=10
                 )
             self.ax_3d.set_xlabel("Corda X (mm)", color=COR["texto_sec"], fontsize=8, labelpad=4)
             self.ax_3d.set_ylabel("Envergadura Z (mm)", color=COR["texto_sec"], fontsize=8, labelpad=4)
             self.ax_3d.set_zlabel("Diedro / Esp. Y (mm)", color=COR["texto_sec"], fontsize=8, labelpad=4)
-            self.ax_3d.tick_params(colors=COR["texto_dim"], labelsize=7, pad=1)
+            self.ax_3d.tick_params(colors=COR["texto_sec"], labelsize=7, pad=1)
             self.ax_3d.set_title(
-                f"Asa 3D — NACA {code}  |  b={w3d.span_mm:.0f} mm · c={w3d.root_chord_mm:.0f}→{w3d.tip_chord_mm:.0f} mm",
-                color=COR["texto"], fontsize=9, pad=4
+                f"Modelo Tridimensional — NACA {code}  |  b={w3d.span_mm:.0f} mm · c={w3d.root_chord_mm:.0f}→{w3d.tip_chord_mm:.0f} mm",
+                color=COR["texto"], fontsize=9, fontweight="bold", pad=4
             )
 
             max_range = max(Xg.max() - Xg.min(), Zg.max() - Zg.min(), 1.0) / 2.0
@@ -1401,19 +1578,19 @@ class WingLabsGUI:
             pass
 
     # ----------------------------------------------------------
-    # EXPORTAÇÃO & PIPELINE 3D PARA A ASA SELECIONADA
+    # EXPORTAÇÃO & PIPELINE 3D
     # ----------------------------------------------------------
 
     def _exportar(self, tipo: str):
         if not self.top4 or self.cond_atual is None:
-            messagebox.showwarning("Sem resultado", "Execute a otimização antes de exportar.")
+            messagebox.showwarning("Sem resultado", "Execute a otimização antes de exportar dados.")
             return
 
         code, res = self.top4[self.selected_idx]
         x, y = engine.nacaGenerator(code, n_points=255)
 
         if tipo == "all":
-            pasta = filedialog.askdirectory(title="Escolha a pasta de exportação")
+            pasta = filedialog.askdirectory(title="Selecione a pasta para exportação do pacote 2D")
             if not pasta:
                 return
             out = Path(pasta)
@@ -1421,7 +1598,7 @@ class WingLabsGUI:
             engine.export_svg(x, y, code, out)
             engine.export_json(code, res, self.cond_atual, dat_p, out, extra_cfg=self.cfg_atual)
             engine.export_plot(x, y, code, res, out)
-            messagebox.showinfo("Exportado!", f"Pacote 2D completo de NACA {code} salvo em:\n{out}")
+            messagebox.showinfo("Exportado com Sucesso", f"Pacote 2D completo de NACA {code} salvo em:\n{out}")
             return
 
         ext_map = {"svg": [("SVG", "*.svg")], "dat": [("DAT", "*.dat")], "json": [("JSON", "*.json")]}
@@ -1436,11 +1613,11 @@ class WingLabsGUI:
             saved = engine.export_dat(x, y, code, target_path)
         else:
             saved = engine.export_json(code, res, self.cond_atual, Path(f"naca_{code}.dat"), target_path, extra_cfg=self.cfg_atual)
-        messagebox.showinfo("Exportado!", f"NACA {code} salvo em:\n{saved}")
+        messagebox.showinfo("Exportado com Sucesso", f"Arquivo NACA {code} salvo em:\n{saved}")
 
     def _gerar_3d_selecionada(self):
         if not self.top4 or self.cond_atual is None:
-            messagebox.showwarning("Sem asa selecionada", "Execute a otimização e selecione uma das 4 asas primeiro.")
+            messagebox.showwarning("Sem asa selecionada", "Execute a otimização e selecione uma asa antes de gerar o STL.")
             return
         self._executar_pipeline_3d(self.selected_idx, self._le_wing_3d())
 
@@ -1457,9 +1634,9 @@ class WingLabsGUI:
         stl_path = out / f"wing_naca_{code}.stl"
 
         self.gerando_3d = True
-        self.btn_3d.config(state="disabled")
+        self._set_3d_buttons_state("disabled")
         self._set_badge("● GERANDO STL 3D...", COR["amarelo"])
-        self.lbl_log.config(text=f"[Pipeline] Iniciando geração 3D para NACA {code}...")
+        self.lbl_log.config(text=f"[PicoGK] Gerando malha STL para NACA {code}...")
 
         def _worker():
             ok, _stl, msg = pipeline.run_3d_generator(
@@ -1481,6 +1658,7 @@ class WingLabsGUI:
                 self.vars_voo[k].set(v)
             for k, v in [
                 ("span_mm", "5000"), ("root_chord_mm", "1200"), ("tip_chord_mm", "700"),
+                ("taper_ratio", "0.583"), ("aspect_ratio", "5.26"),
                 ("wing_sweep_deg", "15"), ("tip_twist_deg", "-3"), ("wing_dihedral_deg", "2"),
                 ("section_size_mm", "250"), ("voxel_size_mm", "2.5"), ("shell_thickness_mm", "0"),
                 ("tip_chanfer_deg", "0"), ("tip_cap_radius_mm", "60"),
@@ -1505,11 +1683,27 @@ class WingLabsGUI:
         self._atualiza_dados()
         code = self.top4[self.selected_idx][0] if self.top4 else "2412"
         self._desenha_3d_preview(code)
-        self.lbl_status.config(text="Padrões restaurados.")
+        self.lbl_status.config(text="Configurações restauradas para os padrões recomendados.")
+
+    def _mostrar_sobre(self):
+        messagebox.showinfo(
+            "Sobre WingLabs Studio",
+            "WingLabs Studio — Otimizador 2D & Gerador 3D de Asas\n"
+            "Arquitetura inspirada no OpenRocket com conformidade de acessibilidade WCAG 2.1 AA.\n\n"
+            "Módulos:\n"
+            "• Aerodinâmica 2D com resolvedor XFOIL\n"
+            "• Modelagem Alar Tridimensional via PicoGK (.STL)"
+        )
 
     def _ao_fechar(self):
+        if self._debounce_3d_id is not None:
+            try:
+                self.root.after_cancel(self._debounce_3d_id)
+            except Exception:
+                pass
+            self._debounce_3d_id = None
         if self.analisando or self.gerando_3d:
-            if not messagebox.askyesno("Processo em andamento", "Uma etapa da pipeline está em execução. Deseja fechar?"):
+            if not messagebox.askyesno("Processo em Andamento", "Uma simulação ou geração 3D está em execução. Deseja cancelar e fechar?"):
                 return
         plt.close("all")
         self.root.destroy()

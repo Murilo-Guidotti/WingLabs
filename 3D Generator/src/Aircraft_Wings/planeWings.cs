@@ -33,20 +33,32 @@ namespace WingMaker
             double dTipCapRadiusMM = 60.0,
             List<WingSectionConfig>? customSections = null)
         {
-            var sw = Stopwatch.StartNew();
-
-            Library.oViewer().SetBackgroundColor("#001521");
-            Library.oViewer().SetGroupMaterial(0, "#00349d", 0.1f, 0.8f);
-
-            Console.WriteLine($"[3D] Lendo arquivo .dat: {filePath}");
-            List<Coordinate> coordinates = DatParser.ReadDatFile(filePath);
-            Console.WriteLine($"[3D] Coordenadas válidas lidas: {coordinates.Count}");
-
-            if (coordinates.Count < 3)
+            try
             {
-                Console.WriteLine("[ERRO] Coordenadas insuficientes (< 3) — Verifique o arquivo .dat.");
-                return;
-            }
+                var sw = Stopwatch.StartNew();
+
+                Library.oViewer().SetBackgroundColor("#001521");
+                Library.oViewer().SetGroupMaterial(0, "#00349d", 0.1f, 0.8f);
+
+                if (!File.Exists(filePath))
+                {
+                    string msg = $"[PicoGK ERRO] Arquivo de perfil .dat não encontrado: {filePath}";
+                    Console.Error.WriteLine(msg);
+                    Console.WriteLine(msg);
+                    throw new FileNotFoundException(msg, filePath);
+                }
+
+                Console.WriteLine($"[3D] Lendo arquivo .dat: {filePath}");
+                List<Coordinate> coordinates = DatParser.ReadDatFile(filePath);
+                Console.WriteLine($"[3D] Coordenadas válidas lidas: {coordinates.Count}");
+
+                if (coordinates.Count < 3)
+                {
+                    string msg = $"[PicoGK ERRO] Coordenadas insuficientes ({coordinates.Count} < 3) no arquivo .dat: {filePath}";
+                    Console.Error.WriteLine(msg);
+                    Console.WriteLine(msg);
+                    throw new InvalidDataException(msg);
+                }
 
             bool bUsingCustomSections = customSections != null && customSections.Count >= 2;
             Console.WriteLine(
@@ -204,6 +216,15 @@ namespace WingMaker
             sw.Stop();
             Console.WriteLine($"[3D] Asa gerada com sucesso em {sw.Elapsed.TotalSeconds:F2}s.");
         }
+        catch (Exception ex)
+        {
+            string err = $"[PicoGK ERRO em genPlot.Run] {ex.Message}";
+            Console.Error.WriteLine(err);
+            Console.Error.WriteLine(ex.ToString());
+            Console.WriteLine(err);
+            throw;
+        }
+    }
 
         public static List<LocalFrame> CreateSectionsWing(
             double dWingSpanMM,

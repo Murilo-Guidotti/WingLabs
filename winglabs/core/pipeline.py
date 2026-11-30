@@ -47,6 +47,12 @@ class WingSection:
         }
 
 
+TAPER_RATIO_MIN = 0.05
+TAPER_RATIO_MAX = 2.00
+ASPECT_RATIO_MIN = 0.50
+ASPECT_RATIO_MAX = 50.00
+
+
 @dataclass
 class Wing3DParams:
     span_mm: float = 1000.0
@@ -64,10 +70,37 @@ class Wing3DParams:
     rounded_tip_cap: bool = False
     tip_cap_radius_mm: float = 60.0
     custom_sections: list[WingSection] | None = None
+    aspect_ratio: float | None = None
+    taper_ratio: float | None = None
+
+    def __post_init__(self) -> None:
+        self.resolve_planform()
+
+    def resolve_planform(self) -> None:
+        """Resolve consistência entre envergadura, cordas, afilamento (λ) e alongamento (AR)."""
+        self.root_chord_mm = max(5.0, float(self.root_chord_mm))
+
+        if self.taper_ratio is not None and float(self.taper_ratio) > 0.0:
+            tr = max(TAPER_RATIO_MIN, min(TAPER_RATIO_MAX, float(self.taper_ratio)))
+            self.taper_ratio = tr
+            self.tip_chord_mm = max(2.0, self.root_chord_mm * tr)
+        else:
+            self.tip_chord_mm = max(2.0, float(self.tip_chord_mm))
+            self.taper_ratio = self.tip_chord_mm / self.root_chord_mm
+
+        if self.aspect_ratio is not None and float(self.aspect_ratio) > 0.0:
+            ar = max(ASPECT_RATIO_MIN, min(ASPECT_RATIO_MAX, float(self.aspect_ratio)))
+            self.aspect_ratio = ar
+            self.span_mm = max(10.0, 0.5 * ar * (self.root_chord_mm + self.tip_chord_mm))
+        else:
+            self.span_mm = max(10.0, float(self.span_mm))
+            self.aspect_ratio = (2.0 * self.span_mm) / (self.root_chord_mm + self.tip_chord_mm)
 
 
 def generate_wing_sections(params: Wing3DParams, n_sections: int | None = None) -> list[WingSection]:
     """Gera a lista de seções editáveis da asa a partir dos parâmetros globais."""
+    if params.taper_ratio is None or params.aspect_ratio is None:
+        params.resolve_planform()
     span = max(10.0, float(params.span_mm))
     c_root = max(10.0, float(params.root_chord_mm))
     c_tip = max(5.0, float(params.tip_chord_mm))
@@ -124,6 +157,8 @@ def write_3d_config(
     config_path: Path,
 ) -> Path:
     """Salva o JSON de configuração lido pelo Módulo 2 (C# / PicoGK)."""
+    if params.taper_ratio is None or params.aspect_ratio is None:
+        params.resolve_planform()
     config_path.parent.mkdir(parents=True, exist_ok=True)
     output_stl_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -133,6 +168,8 @@ def write_3d_config(
         "span_mm": float(params.span_mm),
         "root_chord_mm": float(params.root_chord_mm),
         "tip_chord_mm": float(params.tip_chord_mm),
+        "aspect_ratio": float(params.aspect_ratio),
+        "taper_ratio": float(params.taper_ratio),
         "tip_twist_deg": float(params.tip_twist_deg),
         "wing_sweep_deg": float(params.wing_sweep_deg),
         "wing_dihedral_deg": float(params.wing_dihedral_deg),
@@ -150,6 +187,23 @@ def write_3d_config(
 
     config_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return config_path
+
+
+def _check_and_restore_submodule() -> None:
+    """Verifica e inicializa o submódulo LEAP71_ShapeKernel caso esteja ausente."""
+    shapekernel_dir = GENERATOR_3D_DIR / "LEAP71_ShapeKernel" / "ShapeKernel"
+    if not shapekernel_dir.exists():
+        git_bin = shutil.which("git")
+        if git_bin:
+            try:
+                subprocess.run(
+                    [git_bin, "submodule", "update", "--init", "--recursive"],
+                    cwd=str(BASE_DIR),
+                    capture_output=True,
+                    timeout=45,
+                )
+            except Exception:
+                pass
 
 
 def _find_3d_executable() -> Path | None:
@@ -177,7 +231,8 @@ def run_3d_generator(
 ) -> tuple[bool, Path, str]:
     """
     Executa o Módulo 2 (C# / PicoGK) de forma autônoma a partir do .dat
-    gerado pelo Módulo 1 e dos parâmetros 3D da asa, transmitindo logs em tempo real.
+    gerado pelo Módulo 1 e dos parâmetros 3D da asa, transmitindo logs em tempo real
+    e gravando logs detalhados de execução e de erros.
     """
     def _log(msg: str):
         if log_callback:
@@ -185,13 +240,22 @@ def run_3d_generator(
 
     dat_path = Path(dat_path).resolve()
     output_stl_path = Path(output_stl_path).resolve()
-    if not dat_path.exists():
-        return False, output_stl_path, f"Arquivo .dat não encontrado: {dat_path}"
+    out_dir = output_stl_path.parent
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    config_path = output_stl_path.parent / "wing3d_config.json"
+    run_log_file = out_dir / "picogk_run.log"
+    err_log_file = out_dir / "picogk_error.log"
+
+    if not dat_path.exists():
+        msg = f"Arquivo .dat não encontrado: {dat_path}"
+        err_log_file.write_text(f"[Erro Pipeline] {msg}\n", encoding="utf-8")
+        return False, output_stl_path, msg
+
+    config_path = out_dir / "wing3d_config.json"
     write_3d_config(dat_path, output_stl_path, params, config_path)
     _log(f"[Pipeline] Config 3D salva em: {config_path.name}")
 
+    _check_and_restore_submodule()
     exe_path = _find_3d_executable()
     dotnet_bin = shutil.which("dotnet")
 
@@ -212,14 +276,19 @@ def run_3d_generator(
         cwd = str(GENERATOR_3D_DIR)
         _log("[Pipeline] Iniciando Módulo 2 via dotnet run...")
     else:
-        return (
-            False,
-            output_stl_path,
-            "SDK .NET (dotnet) ou executável do Módulo 2 não encontrado. "
-            f"Configuração salva em {config_path}.",
+        err_msg = (
+            "SDK .NET (dotnet) ou executável do Módulo 2 não encontrado.\n"
+            f"Configuração salva em {config_path}."
         )
+        err_log_file.write_text(f"[Erro Pipeline] {err_msg}\n", encoding="utf-8")
+        return False, output_stl_path, err_msg
+
+    # Rastreia tamanho inicial do log do próprio PicoGK em ~/PicoGK.log
+    picogk_home_log = Path.home() / "PicoGK.log"
+    picogk_init_size = picogk_home_log.stat().st_size if picogk_home_log.exists() else 0
 
     timed_out = False
+    output_lines: list[str] = []
 
     try:
         proc = subprocess.Popen(
@@ -246,33 +315,103 @@ def run_3d_generator(
                 for line in proc.stdout:
                     stripped = line.strip()
                     if stripped:
+                        output_lines.append(stripped)
                         _log(f"[3D] {stripped}")
             proc.wait()
         finally:
             timer.cancel()
 
-        if timed_out:
-            return False, output_stl_path, "Tempo limite excedido ao executar o Módulo 2."
+        # Lê conteúdo gerado pelo próprio PicoGK nesta execução em ~/PicoGK.log
+        picogk_internal_log = ""
+        if picogk_home_log.exists():
+            try:
+                curr_size = picogk_home_log.stat().st_size
+                if curr_size > picogk_init_size:
+                    with open(picogk_home_log, "r", encoding="utf-8", errors="replace") as f:
+                        f.seek(picogk_init_size)
+                        picogk_internal_log = f.read().strip()
+            except Exception:
+                pass
 
-        if proc.returncode != 0:
+        # Monta relatório completo de log
+        log_sections = [
+            f"=== WingLabs - Log de Execução do Módulo 2 (PicoGK) ===",
+            f"Comando executado : {' '.join(cmd)}",
+            f"Diretório de trab : {cwd}",
+            f"Código de saída   : {proc.returncode if not timed_out else 'TIMEOUT'}",
+            f"Arquivo DAT       : {dat_path}",
+            f"Arquivo STL alvo  : {output_stl_path}",
+            "",
+            "--- [Saída do Processo (Stdout/Stderr)] ---",
+            *output_lines,
+        ]
+        if picogk_internal_log:
+            log_sections.extend([
+                "",
+                "--- [Log Nativo do PicoGK (~/PicoGK.log)] ---",
+                picogk_internal_log,
+            ])
+
+        full_log_text = "\n".join(log_sections)
+        try:
+            run_log_file.write_text(full_log_text, encoding="utf-8")
+        except Exception:
+            pass
+
+        if timed_out:
+            err_log_file.write_text(full_log_text, encoding="utf-8")
             return (
                 False,
                 output_stl_path,
-                f"Módulo 2 retornou código {proc.returncode}.",
+                f"Tempo limite excedido ({timeout_s}s) ao executar o Módulo 2 (PicoGK).\n"
+                f"Log de execução salvo em: {run_log_file}",
             )
 
-        if not output_stl_path.exists():
+        if proc.returncode != 0:
+            try:
+                err_log_file.write_text(full_log_text, encoding="utf-8")
+            except Exception:
+                pass
+
+            # Procura linhas com indício de erro para resumo
+            error_clues = [
+                ln for ln in output_lines
+                if any(w in ln.lower() for w in ("error", "erro", "exception", "falha", "fatal", "não foi possível", "cannot find", "failed"))
+            ]
+            if not error_clues:
+                error_clues = output_lines[-6:] if output_lines else ["Nenhuma saída de erro emitida pelo executável."]
+
+            error_snippet = "\n".join(error_clues[:6])
             return (
                 False,
                 output_stl_path,
-                "Módulo 2 finalizou sem gerar o arquivo STL esperado.",
+                f"Módulo 2 (PicoGK) encerrou com código {proc.returncode}.\n\n"
+                f"Causa provável / Resumo do erro:\n{error_snippet}\n\n"
+                f"Log completo salvo em:\n{err_log_file}",
+            )
+
+        if not output_stl_path.exists() or output_stl_path.stat().st_size == 0:
+            try:
+                err_log_file.write_text(full_log_text, encoding="utf-8")
+            except Exception:
+                pass
+            return (
+                False,
+                output_stl_path,
+                f"Módulo 2 finalizou com código 0, mas o STL não foi gerado em:\n{output_stl_path}\n\n"
+                f"Verifique o log de execução em:\n{run_log_file}",
             )
 
         _log(f"[Pipeline] STL gerado com sucesso: {output_stl_path.name}")
         return True, output_stl_path, f"STL gerado em: {output_stl_path}"
 
     except Exception as exc:
-        return False, output_stl_path, f"Erro ao executar o Módulo 2: {exc}"
+        err_msg = f"Erro ao executar o Módulo 2: {exc}"
+        try:
+            err_log_file.write_text(f"[Exceção Python]\n{err_msg}\n", encoding="utf-8")
+        except Exception:
+            pass
+        return False, output_stl_path, err_msg
 
 
 def build_wing_preview_mesh(

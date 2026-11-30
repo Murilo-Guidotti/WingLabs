@@ -5,12 +5,13 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using PicoGK;
 
-Wing3DConfig cfg = Wing3DConfig.Load(args);
-cfg.Validate();
-
+string? outDir = null;
 try
 {
-    string? outDir = Path.GetDirectoryName(Path.GetFullPath(cfg.OutputStlPath));
+    Wing3DConfig cfg = Wing3DConfig.Load(args);
+    cfg.Validate();
+
+    outDir = Path.GetDirectoryName(Path.GetFullPath(cfg.OutputStlPath));
     if (!string.IsNullOrEmpty(outDir))
     {
         Directory.CreateDirectory(outDir);
@@ -18,6 +19,10 @@ try
 
     Console.WriteLine($"[3D] DAT: {cfg.DatFilePath}");
     Console.WriteLine($"[3D] STL: {cfg.OutputStlPath}");
+    Console.WriteLine(string.Format(
+        CultureInfo.InvariantCulture,
+        "[3D] Span={0:F1}mm, Root={1:F1}mm, Tip={2:F1}mm, AR={3:F3}, Taper={4:F3}",
+        cfg.SpanMM, cfg.RootChordMM, cfg.TipChordMM, cfg.AspectRatio ?? 0.0, cfg.TaperRatio ?? 0.0));
 
     Library.Go(
         (float)cfg.VoxelSizeMM,
@@ -42,8 +47,21 @@ try
 }
 catch (Exception e)
 {
-    Console.WriteLine("Falha ao executar a tarefa.");
-    Console.WriteLine(e.ToString());
+    string errMsg = $"[PicoGK ERRO FATAL] Falha ao executar tarefa do Módulo 2:\n{e}";
+    Console.Error.WriteLine(errMsg);
+    Console.WriteLine(errMsg);
+
+    try
+    {
+        string logDir = !string.IsNullOrEmpty(outDir) && Directory.Exists(outDir)
+            ? outDir
+            : Directory.GetCurrentDirectory();
+        string errorLogPath = Path.Combine(logDir, "picogk_error.log");
+        File.WriteAllText(errorLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {errMsg}\n");
+        Console.WriteLine($"[3D] Detalhes do erro gravados em: {errorLogPath}");
+    }
+    catch { }
+
     Environment.ExitCode = 1;
 }
 
@@ -84,6 +102,12 @@ internal sealed class Wing3DConfig
 
     [JsonPropertyName("tip_chord_mm")]
     public double TipChordMM { get; set; } = 700.0;
+
+    [JsonPropertyName("aspect_ratio")]
+    public double? AspectRatio { get; set; }
+
+    [JsonPropertyName("taper_ratio")]
+    public double? TaperRatio { get; set; }
 
     [JsonPropertyName("tip_twist_deg")]
     public double TipTwistDeg { get; set; } = -25.0;
@@ -126,9 +150,32 @@ internal sealed class Wing3DConfig
 
     public void Validate()
     {
-        SpanMM = Math.Max(10.0, SpanMM);
         RootChordMM = Math.Max(5.0, RootChordMM);
-        TipChordMM = Math.Max(2.0, TipChordMM);
+
+        if (TaperRatio.HasValue && TaperRatio.Value > 0.0)
+        {
+            double clampedTaper = Math.Clamp(TaperRatio.Value, 0.05, 2.00);
+            TaperRatio = clampedTaper;
+            TipChordMM = Math.Max(2.0, RootChordMM * clampedTaper);
+        }
+        else
+        {
+            TipChordMM = Math.Max(2.0, TipChordMM);
+            TaperRatio = TipChordMM / RootChordMM;
+        }
+
+        if (AspectRatio.HasValue && AspectRatio.Value > 0.0)
+        {
+            double clampedAr = Math.Clamp(AspectRatio.Value, 0.50, 50.00);
+            AspectRatio = clampedAr;
+            SpanMM = Math.Max(10.0, 0.5 * clampedAr * (RootChordMM + TipChordMM));
+        }
+        else
+        {
+            SpanMM = Math.Max(10.0, SpanMM);
+            AspectRatio = (2.0 * SpanMM) / (RootChordMM + TipChordMM);
+        }
+
         TargetSectionSizeMM = Math.Max(1.0, TargetSectionSizeMM);
         VoxelSizeMM = Math.Clamp(VoxelSizeMM, 0.05, 100.0);
         ShellThicknessMM = Math.Max(0.0, ShellThicknessMM);
@@ -157,6 +204,8 @@ internal sealed class Wing3DConfig
             else if (arg == "--span" && i + 1 < args.Length) cfg.SpanMM = ParseDouble(args[++i], cfg.SpanMM);
             else if (arg == "--root-chord" && i + 1 < args.Length) cfg.RootChordMM = ParseDouble(args[++i], cfg.RootChordMM);
             else if (arg == "--tip-chord" && i + 1 < args.Length) cfg.TipChordMM = ParseDouble(args[++i], cfg.TipChordMM);
+            else if ((arg == "--aspect-ratio" || arg == "--ar") && i + 1 < args.Length) cfg.AspectRatio = ParseNullableDouble(args[++i], cfg.AspectRatio);
+            else if ((arg == "--taper-ratio" || arg == "--tr") && i + 1 < args.Length) cfg.TaperRatio = ParseNullableDouble(args[++i], cfg.TaperRatio);
             else if (arg == "--twist" && i + 1 < args.Length) cfg.TipTwistDeg = ParseDouble(args[++i], cfg.TipTwistDeg);
             else if (arg == "--sweep" && i + 1 < args.Length) cfg.WingSweepDeg = ParseDouble(args[++i], cfg.WingSweepDeg);
             else if (arg == "--dihedral" && i + 1 < args.Length) cfg.WingDihedralDeg = ParseDouble(args[++i], cfg.WingDihedralDeg);
@@ -177,5 +226,8 @@ internal sealed class Wing3DConfig
     }
 
     private static double ParseDouble(string raw, double fallback)
+        => double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) ? val : fallback;
+
+    private static double? ParseNullableDouble(string raw, double? fallback)
         => double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) ? val : fallback;
 }

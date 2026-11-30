@@ -118,10 +118,15 @@ def coletar_parametros() -> tuple[env.FlightConditions, dict, pipeline.Wing3DPar
         req_cl = env.required_cl(payload_kg, cond.rho, velocidade, area_m2)
         target_cl = req_cl
         print(f"\n  Área alar calculada : {area_m2:.3f} m²")
+        print(f"  Alongamento (AR)    : {wing_3d.aspect_ratio:.2f}")
+        print(f"  Afilamento (λ)      : {wing_3d.taper_ratio:.3f}")
         print(f"  CL mínimo requerido : {req_cl:.4f}")
     else:
         target_cl = input_float("  CL alvo", 0.8, 0.1, 2.5)
         req_cl = target_cl
+        print(f"\n  Área alar calculada : {area_m2:.3f} m²")
+        print(f"  Alongamento (AR)    : {wing_3d.aspect_ratio:.2f}")
+        print(f"  Afilamento (λ)      : {wing_3d.taper_ratio:.3f}")
     cond.target_cl = target_cl
 
     print(f"\n  Densidade do ar     : {cond.rho:.4f} kg/m³")

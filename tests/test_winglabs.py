@@ -215,6 +215,49 @@ class TestWingLabsCore(unittest.TestCase):
             self.assertAlmostEqual(payload["custom_sections"][2]["chord_mm"], 420.0)
             self.assertAlmostEqual(payload["custom_sections"][2]["thickness_scale"], 1.25)
 
+    def test_planform_resolution_precedence_and_3d_config(self):
+        """Valida resolução matemática e precedência de afilamento (λ) e alongamento (AR) no Wing3DParams e write_3d_config."""
+        # 1. Derivação padrão quando taper_ratio e aspect_ratio não são especificados
+        p1 = pipeline.Wing3DParams(span_mm=5000.0, root_chord_mm=1200.0, tip_chord_mm=700.0)
+        self.assertAlmostEqual(p1.taper_ratio, 700.0 / 1200.0, places=4)
+        self.assertAlmostEqual(p1.aspect_ratio, (2.0 * 5000.0) / (1200.0 + 700.0), places=4)
+
+        # 2. Precedência de taper_ratio sobre tip_chord_mm
+        p2 = pipeline.Wing3DParams(span_mm=5000.0, root_chord_mm=1000.0, tip_chord_mm=999.0, taper_ratio=0.5)
+        self.assertEqual(p2.taper_ratio, 0.5)
+        self.assertEqual(p2.tip_chord_mm, 500.0)
+
+        # 3. Precedência de aspect_ratio sobre span_mm
+        p3 = pipeline.Wing3DParams(span_mm=1000.0, root_chord_mm=1000.0, tip_chord_mm=500.0, aspect_ratio=8.0)
+        self.assertEqual(p3.aspect_ratio, 8.0)
+        self.assertEqual(p3.span_mm, 6000.0)
+
+        # 4. Limites de segurança (clamping) em limites inferiores e superiores
+        p_min = pipeline.Wing3DParams(root_chord_mm=1000.0, taper_ratio=0.01, aspect_ratio=0.1)
+        self.assertEqual(p_min.taper_ratio, pipeline.TAPER_RATIO_MIN)
+        self.assertEqual(p_min.aspect_ratio, pipeline.ASPECT_RATIO_MIN)
+        self.assertEqual(p_min.tip_chord_mm, 1000.0 * pipeline.TAPER_RATIO_MIN)
+
+        p_max = pipeline.Wing3DParams(root_chord_mm=1000.0, taper_ratio=5.0, aspect_ratio=100.0)
+        self.assertEqual(p_max.taper_ratio, pipeline.TAPER_RATIO_MAX)
+        self.assertEqual(p_max.aspect_ratio, pipeline.ASPECT_RATIO_MAX)
+
+        # 5. Exportação JSON em write_3d_config contendo taper_ratio e aspect_ratio
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            cfg_path = pipeline.write_3d_config(
+                tmp_dir / "naca.dat",
+                tmp_dir / "wing.stl",
+                p2,
+                tmp_dir / "wing3d_config.json",
+            )
+            payload = json.loads(cfg_path.read_text(encoding="utf-8"))
+            self.assertIn("taper_ratio", payload)
+            self.assertIn("aspect_ratio", payload)
+            self.assertAlmostEqual(payload["taper_ratio"], 0.5)
+            self.assertAlmostEqual(payload["tip_chord_mm"], 500.0)
+            self.assertAlmostEqual(payload["aspect_ratio"], (2.0 * 5000.0) / 1500.0, places=4)
+
     def test_two_stage_optimizer_coarse_to_fine(self):
         from unittest import mock
 
@@ -285,67 +328,75 @@ class TestWingLabsUILayout(unittest.TestCase):
         except Exception:
             pass
 
-    def test_zero_spacing_between_main_panels(self):
-        """Valida que body, sidebar e workspace não possuem espaçamentos externos ou entre si."""
-        body_pack = self.gui.body.pack_info()
-        sb_pack = self.gui.sidebar.pack_info()
-        ws_pack = self.gui.workspace.pack_info()
+    def test_openrocket_layout_structure_and_notebook_tabs(self):
+        """Valida inicialização, Toolbar, PanedWindow, Notebook com 4 abas e Statusbar."""
+        from tkinter import ttk
 
-        self.assertEqual(int(body_pack["padx"]), 0)
-        self.assertEqual(int(body_pack["pady"]), 0)
-        self.assertEqual(int(sb_pack["padx"]), 0)
-        self.assertEqual(int(sb_pack["pady"]), 0)
-        self.assertEqual(int(ws_pack["padx"]), 0)
-        self.assertEqual(int(ws_pack["pady"]), 0)
+        # Toolbar
+        self.assertIsInstance(self.gui.btn_tb_exec, ttk.Button)
+        self.assertIsInstance(self.gui.btn_tb_reset, ttk.Button)
+        self.assertIsInstance(self.gui.btn_tb_3d, ttk.Button)
+        self.assertIn("PRONTO", self.gui.badge_pipeline.cget("text"))
 
-        gap_sb_ws = self.gui.workspace.winfo_x() - (self.gui.sidebar.winfo_x() + self.gui.sidebar.winfo_width())
-        self.assertEqual(gap_sb_ws, 0, f"Esperado gap 0px entre sidebar e workspace, obtido {gap_sb_ws}px")
+        # PanedWindow principal (Painel Esquerdo + Painel Direito)
+        self.assertIsInstance(self.gui.paned, ttk.PanedWindow)
+        panes = self.gui.paned.panes()
+        self.assertEqual(len(panes), 2)
+        self.assertEqual(str(self.gui.panel_left), str(panes[0]))
+        self.assertEqual(str(self.gui.panel_right), str(panes[1]))
 
-    def test_zero_spacing_between_workspace_windows_vertical_and_horizontal(self):
-        """Valida 0px de espaçamento entre Top 4 cards, janelas 2D/3D e barra inferior de KPIs."""
-        # Adjacência vertical: top_hdr -> cards_frame -> view_frame -> bottom_panel
-        gap_hdr_cards = self.gui.cards_frame.winfo_y() - (self.gui.top_hdr.winfo_y() + self.gui.top_hdr.winfo_height())
-        gap_cards_view = self.gui.view_frame.winfo_y() - (self.gui.cards_frame.winfo_y() + self.gui.cards_frame.winfo_height())
-        gap_view_bottom = self.gui.bottom_panel.winfo_y() - (self.gui.view_frame.winfo_y() + self.gui.view_frame.winfo_height())
+        # Notebook com as 4 abas de configuração OpenRocket
+        self.assertIsInstance(self.gui.nb_config, ttk.Notebook)
+        tabs = self.gui.nb_config.tabs()
+        self.assertEqual(len(tabs), 4)
+        tab_titles = [self.gui.nb_config.tab(t, "text").strip() for t in tabs]
+        self.assertEqual(
+            tab_titles,
+            ["1. Voo & Carga", "2. Geometria 3D", "3. Seções Alares", "4. XFOIL & Busca"],
+        )
 
-        self.assertEqual(gap_hdr_cards, 0)
-        self.assertEqual(gap_cards_view, 0)
-        self.assertEqual(gap_view_bottom, 0)
+        # Statusbar inferior
+        self.assertIsInstance(self.gui.progresso, ttk.Progressbar)
+        self.assertTrue(len(self.gui.lbl_status.cget("text")) > 0)
 
-        # Adjacência horizontal dos 4 cards do Top 4
-        for i in range(4):
-            g_info = self.gui.top4_widgets[i]["card"].grid_info()
-            self.assertEqual(int(g_info["padx"]), 0)
-            self.assertEqual(int(g_info["pady"]), 0)
-        for i in range(3):
-            c_curr = self.gui.top4_widgets[i]["card"]
-            c_next = self.gui.top4_widgets[i + 1]["card"]
-            gap_card = c_next.winfo_x() - (c_curr.winfo_x() + c_curr.winfo_width())
-            self.assertEqual(gap_card, 0, f"Gap entre card #{i+1} e #{i+2}: {gap_card}px")
+    def test_viewport_modes_and_canvases(self):
+        """Valida modos de visualização (split, 2d, 3d) e fundos dos canvases Matplotlib."""
+        from tkinter import ttk
 
-        # Adjacência horizontal entre janela 2D (p2d) e janela 3D (p3d)
-        gap_2d_3d = self.gui.p3d.winfo_x() - (self.gui.p2d.winfo_x() + self.gui.p2d.winfo_width())
-        self.assertEqual(gap_2d_3d, 0, f"Esperado 0px entre p2d e p3d, obtido {gap_2d_3d}px")
-        self.assertEqual(self.gui.p2d.winfo_height(), self.gui.p3d.winfo_height())
-
-        # Adjacência horizontal entre os 6 cards de KPI inferiores
-        for i in range(len(self.gui.kpi_boxes) - 1):
-            b_curr = self.gui.kpi_boxes[i]
-            b_next = self.gui.kpi_boxes[i + 1]
-            gap_kpi = b_next.winfo_x() - (b_curr.winfo_x() + b_curr.winfo_width())
-            self.assertEqual(gap_kpi, 0, f"Gap entre KPI {i} e {i+1}: {gap_kpi}px")
-
-    def test_2d_and_3d_canvases_full_bleed_and_selection_flow(self):
-        """Valida que os canvases 2D e 3D ocupam 100% da área interna sem margens mortas e atualizam ao selecionar."""
-        w2d_pack = self.gui.w2d.pack_info()
-        w3d_pack = self.gui.w3d.pack_info()
-        self.assertEqual(int(w2d_pack["padx"]), 0)
-        self.assertEqual(int(w2d_pack["pady"]), 0)
-        self.assertEqual(int(w3d_pack["padx"]), 0)
-        self.assertEqual(int(w3d_pack["pady"]), 0)
-
+        self.assertIsInstance(self.gui.split_pane, ttk.PanedWindow)
+        # Modo padrão: split (2D + 3D lado a lado)
+        self.assertEqual(len(self.gui.split_pane.panes()), 2)
         self.assertEqual(self.gui.fig_2d.get_facecolor(), self.gui.ax_2d.get_facecolor())
         self.assertEqual(self.gui.fig_3d.get_facecolor(), self.gui.ax_3d.get_facecolor())
+
+        # Alterna para modo apenas 2D
+        self.gui._selecionar_view_tab(0)
+        self.root.update_idletasks()
+        self.assertEqual(len(self.gui.split_pane.panes()), 0)
+        self.assertEqual(self.gui.frame_2d.winfo_manager(), "pack")
+        self.assertEqual(self.gui.frame_3d.winfo_manager(), "")
+
+        # Alterna para modo apenas 3D
+        self.gui._selecionar_view_tab(1)
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.frame_2d.winfo_manager(), "")
+        self.assertEqual(self.gui.frame_3d.winfo_manager(), "pack")
+
+        # Retorna ao modo dividido
+        self.gui._selecionar_view_tab(2)
+        self.root.update_idletasks()
+        self.assertEqual(len(self.gui.split_pane.panes()), 2)
+
+    def test_top4_cards_selection_and_kpis(self):
+        """Valida os 4 cards Top 4, acessibilidade de foco, KPIs e troca de seleção."""
+        self.assertEqual(len(self.gui.top4_widgets), 4)
+        for item in self.gui.top4_widgets:
+            self.assertEqual(int(item["card"].cget("takefocus")), 1)
+
+        self.assertEqual(
+            set(self.gui.kpi_labels.keys()),
+            {"code", "cl", "cd", "eff", "alpha", "lift"},
+        )
 
         # Simula 4 candidatos e valida troca de seleção em tempo real
         self.gui.top4 = [
@@ -366,24 +417,220 @@ class TestWingLabsUILayout(unittest.TestCase):
         self.assertEqual(self.gui.top4_widgets[2]["tag"].cget("text"), "SELECIONADA")
         self.assertEqual(self.gui.top4_widgets[0]["tag"].cget("text"), "")
 
-        # Valida seções recolhíveis (Geometria 3D, Editor por Seção e Busca & XFOIL)
-        self.assertFalse(self.gui.geometria_3d_aberta)
-        self.assertEqual(self.gui.body_3d.winfo_manager(), "")
-        self.gui._toggle_geometria_3d()
-        self.assertTrue(self.gui.geometria_3d_aberta)
-        self.assertEqual(self.gui.body_3d.winfo_manager(), "pack")
-        self.gui._toggle_geometria_3d()
-        self.assertFalse(self.gui.geometria_3d_aberta)
-        self.assertEqual(self.gui.body_3d.winfo_manager(), "")
+    def test_keyboard_shortcuts_and_card_bindings(self):
+        """Valida atalhos globais (Ctrl+Enter, Esc) e navegação por teclado nos cards Top 4."""
+        self.assertTrue(self.root.bind("<Control-Return>"))
+        self.assertTrue(self.root.bind("<Escape>"))
 
-        self.assertFalse(self.gui.secoes_3d_aberto)
-        self.assertEqual(self.gui.body_secoes.winfo_manager(), "")
-        self.gui._toggle_secoes_3d()
-        self.assertTrue(self.gui.secoes_3d_aberto)
-        self.assertEqual(self.gui.body_secoes.winfo_manager(), "pack")
-        self.gui._toggle_secoes_3d()
-        self.assertFalse(self.gui.secoes_3d_aberto)
-        self.assertEqual(self.gui.body_secoes.winfo_manager(), "")
+        for item in self.gui.top4_widgets:
+            card = item["card"]
+            self.assertTrue(card.bind("<Return>"))
+            self.assertTrue(card.bind("<space>"))
+            self.assertTrue(card.bind("<FocusIn>"))
+            self.assertTrue(card.bind("<FocusOut>"))
+
+        # Testa acionamento do card #1 via evento de teclado <Return>
+        self.gui.top4 = [
+            ("4412", {"cl": 0.82, "cd": 0.0075, "cm": -0.09, "efficiency": 109.3, "alpha_opt": 4.0, "lift_kg": 155.0}),
+            ("2412", {"cl": 0.68, "cd": 0.0068, "cm": -0.05, "efficiency": 100.0, "alpha_opt": 3.5, "lift_kg": 132.0}),
+        ]
+        self.gui._atualiza_cards_top4()
+        card1 = self.gui.top4_widgets[1]["card"]
+        card1.focus_force()
+        card1.event_generate("<Return>")
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.selected_idx, 1)
+        self.assertEqual(self.gui.kpi_labels["code"].cget("text"), "NACA 2412")
+
+    def test_dark_aerospace_cad_palette_restored(self):
+        """Valida que a paleta azul escura original (Dark Aerospace CAD) foi restaurada."""
+        cor = self.interface.COR
+        self.assertEqual(cor["bg"], "#0D1117")
+        self.assertEqual(cor["surface"], "#18202C")
+        self.assertEqual(cor["toolbar"], "#131922")
+        self.assertEqual(cor["panel"], "#1E2836")
+        self.assertEqual(cor["card_hover"], "#243142")
+        self.assertEqual(cor["azul_soft"], "#172C40")
+        self.assertEqual(cor["borda"], "#2A3648")
+        self.assertEqual(cor["borda_forte"], "#3B4D66")
+        self.assertEqual(cor["azul_primary"], "#38BDF8")
+        self.assertEqual(cor["azul_hover"], "#0EA5E9")
+        self.assertEqual(cor["azul_focus"], "#38BDF8")
+        self.assertEqual(cor["azul_dim"], "#1D4E6B")
+        self.assertEqual(cor["texto"], "#F1F5F9")
+        self.assertEqual(cor["texto_sec"], "#B0BECF")
+        self.assertEqual(cor["texto_dim"], "#8E9AAF")
+        self.assertEqual(cor["texto_inv"], "#0D1117")
+
+        # Fundo da janela raiz da aplicação
+        self.assertEqual(self.root.cget("bg"), cor["bg"])
+
+    def test_notebook_tabs_no_text_clipping(self):
+        """Valida que as 4 abas do Notebook contêm seus rótulos completos e cabem sem corte."""
+        import tkinter.font as tkfont
+
+        expected_titles = [
+            "1. Voo & Carga",
+            "2. Geometria 3D",
+            "3. Seções Alares",
+            "4. XFOIL & Busca",
+        ]
+        tabs = self.gui.nb_config.tabs()
+        self.assertEqual(len(tabs), 4)
+
+        actual_titles = [self.gui.nb_config.tab(t, "text").strip() for t in tabs]
+        self.assertEqual(actual_titles, expected_titles)
+
+        # Garante que nenhum título foi truncado ou possui reticências
+        for title in actual_titles:
+            self.assertFalse(title.endswith("..."))
+            self.assertNotIn("...", title)
+            self.assertGreater(len(title), 5)
+
+        # Medição de largura dos textos para assegurar que cabem na barra de abas
+        f = tkfont.Font(font=self.interface.FONTE["sec"])
+        total_text_width = sum(f.measure(t) for t in actual_titles)
+        # Cada aba tem padding horizontal de 10px em cada lado (20px total)
+        total_tabs_width = total_text_width + (len(actual_titles) * 20)
+        nb_width = self.gui.nb_config.winfo_width()
+        panel_width = self.gui.panel_left.winfo_width()
+
+        self.assertLess(total_tabs_width, nb_width, f"Largura das abas ({total_tabs_width}px) excede nb_config ({nb_width}px)")
+        self.assertLess(total_tabs_width, panel_width, f"Largura das abas ({total_tabs_width}px) excede panel_left ({panel_width}px)")
+
+    def test_notebook_tab_style_constant_size_on_tab_switch(self):
+        """Valida que o estilo OpenRocket.TNotebook.Tab mantém tamanho constante (expand/padding) ao alternar abas 0..3."""
+        from tkinter import ttk
+
+        s = ttk.Style()
+
+        def _to_ints(val):
+            if isinstance(val, (tuple, list)):
+                return tuple(int(str(x)) for x in val)
+            return tuple(int(x) for x in str(val).split())
+
+        # Validação do mapeamento estático de expand e padding
+        exp_selected = _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "expand", ["selected"]))
+        exp_unselected = _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "expand", ["!selected"]))
+        self.assertEqual(exp_selected, (0, 0, 0, 0))
+        self.assertEqual(exp_unselected, (0, 0, 0, 0))
+
+        pad_selected = _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "padding", ["selected"]))
+        pad_active = _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "padding", ["active"]))
+        pad_unselected = _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "padding", ["!selected"]))
+        self.assertEqual(pad_selected, (10, 6))
+        self.assertEqual(pad_active, (10, 6))
+        self.assertEqual(pad_unselected, (10, 6))
+
+        expected_titles = [
+            "1. Voo & Carga",
+            "2. Geometria 3D",
+            "3. Seções Alares",
+            "4. XFOIL & Busca",
+        ]
+
+        # Alterna sequencialmente entre as abas 0..3 e valida integridade e constância de tamanho
+        for idx in range(4):
+            self.gui.nb_config.select(idx)
+            self.root.update_idletasks()
+            self.assertEqual(self.gui.nb_config.index(self.gui.nb_config.select()), idx)
+
+            # Garante que nenhuma aba sofreu corte/alteração de texto durante a troca
+            current_titles = [self.gui.nb_config.tab(i, "text").strip() for i in range(4)]
+            self.assertEqual(current_titles, expected_titles)
+
+            # Verifica que o estado de expand e padding do estilo permanece uniforme
+            self.assertEqual(
+                _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "expand", ["selected"])),
+                _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "expand", ["!selected"])),
+            )
+            self.assertEqual(
+                _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "padding", ["selected"])),
+                _to_ints(s.lookup("OpenRocket.TNotebook.Tab", "padding", ["!selected"])),
+            )
+
+    def test_gui_bidirectional_planform_sync_without_loops(self):
+        """Valida sincronização bidirecional entre envergadura, cordas, afilamento e alongamento na GUI sem loops de evento."""
+        # Valores iniciais recomendados
+        self.assertEqual(self.gui.vars_3d["taper_ratio"].get(), "0.583")
+        self.assertEqual(self.gui.vars_3d["aspect_ratio"].get(), "5.26")
+        self.assertFalse(self.gui._syncing_planform)
+
+        # 1. Edição de taper_ratio -> sincroniza tip_chord_mm e aspect_ratio
+        self.gui.vars_3d["taper_ratio"].set("0.500")
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.vars_3d["tip_chord_mm"].get(), "600.0")
+        self.assertEqual(self.gui.vars_3d["aspect_ratio"].get(), "5.56")
+        self.assertFalse(self.gui._syncing_planform)
+
+        # 2. Edição de aspect_ratio -> sincroniza span_mm mantendo cordas
+        self.gui.vars_3d["aspect_ratio"].set("6.00")
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.vars_3d["span_mm"].get(), "5400.0")
+        self.assertEqual(self.gui.vars_3d["tip_chord_mm"].get(), "600.0")
+        self.assertFalse(self.gui._syncing_planform)
+
+        # 3. Edição de span_mm -> sincroniza aspect_ratio
+        self.gui.vars_3d["span_mm"].set("7200.0")
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.vars_3d["aspect_ratio"].get(), "8.00")
+        self.assertFalse(self.gui._syncing_planform)
+
+        # 4. Edição de root_chord_mm -> sincroniza taper_ratio e aspect_ratio
+        self.gui.vars_3d["root_chord_mm"].set("1000.0")
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.vars_3d["taper_ratio"].get(), "0.600")
+        self.assertEqual(self.gui.vars_3d["aspect_ratio"].get(), "9.00")
+        self.assertFalse(self.gui._syncing_planform)
+
+        # 5. Edição de tip_chord_mm -> sincroniza taper_ratio e aspect_ratio
+        self.gui.vars_3d["tip_chord_mm"].set("500.0")
+        self.root.update_idletasks()
+        self.assertEqual(self.gui.vars_3d["taper_ratio"].get(), "0.500")
+        self.assertEqual(self.gui.vars_3d["aspect_ratio"].get(), "9.60")
+        self.assertFalse(self.gui._syncing_planform)
+
+        # 6. Tolerância a entradas malformadas/não-numéricas sem travar ou entrar em loop infinito
+        self.gui.vars_3d["taper_ratio"].set("texto_invalido")
+        self.root.update_idletasks()
+        self.assertFalse(self.gui._syncing_planform)
+
+
+    def test_run_3d_generator_error_logging(self):
+        """Valida geração de log detalhado (picogk_error.log) e mensagem rica quando Módulo 2 falha."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dat_invalido = tmp_dir / "inexistente.dat"
+            stl_out = tmp_dir / "saida.stl"
+            params = pipeline.Wing3DParams()
+
+            # Caso 1: Arquivo .dat inexistente
+            ok, _, msg = pipeline.run_3d_generator(dat_invalido, stl_out, params)
+            self.assertFalse(ok)
+            self.assertTrue((tmp_dir / "picogk_error.log").exists())
+            self.assertIn("Arquivo .dat não encontrado", msg)
+
+            # Caso 2: Execução com erro retornando código não-zero
+            dat_valido = tmp_dir / "perfil.dat"
+            dat_valido.write_text("0.0 0.0\n1.0 0.0\n", encoding="utf-8")
+            from unittest.mock import patch, MagicMock
+
+            mock_proc = MagicMock()
+            mock_proc.returncode = 1
+            mock_proc.stdout = ["error CS0246: O nome do tipo ou do namespace 'Leap71' não pode ser encontrado", "Falha no build"]
+
+            with patch("subprocess.Popen", return_value=mock_proc):
+                logs_recebidos = []
+                ok2, _, msg2 = pipeline.run_3d_generator(
+                    dat_valido, stl_out, params, log_callback=logs_recebidos.append
+                )
+                self.assertFalse(ok2)
+                self.assertIn("código 1", msg2)
+                self.assertIn("CS0246", msg2)
+                self.assertTrue((tmp_dir / "picogk_error.log").exists())
+                self.assertTrue((tmp_dir / "picogk_run.log").exists())
+                log_conteudo = (tmp_dir / "picogk_error.log").read_text(encoding="utf-8")
+                self.assertIn("CS0246", log_conteudo)
 
 
 if __name__ == "__main__":
