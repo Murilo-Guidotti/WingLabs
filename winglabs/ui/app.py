@@ -152,6 +152,16 @@ class WingLabsGUI:
         style.configure("Surface.TFrame", background=COR["surface"])
         style.configure("Panel.TFrame", background=COR["panel"])
         style.configure("Toolbar.TFrame", background=COR["toolbar"])
+        style.configure("TPanedwindow", background=COR["bg"])
+        style.configure(
+            "Sash",
+            sashthickness=4,
+            gripcount=0,
+            background=COR["borda"],
+            lightcolor=COR["borda"],
+            darkcolor=COR["borda"],
+            bordercolor=COR["borda"],
+        )
 
         style.configure(
             "TLabel",
@@ -165,6 +175,9 @@ class WingLabsGUI:
             "OpenRocket.TNotebook",
             background=COR["toolbar"],
             borderwidth=0,
+            bordercolor=COR["borda"],
+            lightcolor=COR["borda"],
+            darkcolor=COR["borda"],
             tabmargins=[2, 4, 2, 0],
         )
         style.configure(
@@ -174,12 +187,17 @@ class WingLabsGUI:
             font=FONTE["sec"],
             padding=[10, 6],
             borderwidth=1,
+            bordercolor=COR["borda"],
+            lightcolor=COR["borda"],
+            darkcolor=COR["borda"],
             focuscolor=COR["azul_focus"],
         )
         style.map(
             "OpenRocket.TNotebook.Tab",
             background=[("selected", COR["surface"]), ("active", COR["panel"])],
             foreground=[("selected", COR["azul_primary"]), ("active", COR["texto"])],
+            lightcolor=[("selected", COR["azul_primary"]), ("!selected", COR["borda"])],
+            bordercolor=[("selected", COR["borda_forte"]), ("!selected", COR["borda"])],
             expand=[("selected", [0, 0, 0, 0]), ("!selected", [0, 0, 0, 0])],
             padding=[("selected", [10, 6]), ("active", [10, 6]), ("!selected", [10, 6])],
         )
@@ -192,6 +210,9 @@ class WingLabsGUI:
             font=FONTE["botao"],
             padding=(12, 6),
             borderwidth=1,
+            bordercolor=COR["azul_primary"],
+            lightcolor=COR["azul_primary"],
+            darkcolor=COR["azul_primary"],
             relief="flat",
             focuscolor=COR["azul_focus"],
         )
@@ -199,6 +220,7 @@ class WingLabsGUI:
             "Primary.TButton",
             background=[("active", COR["azul_hover"]), ("disabled", COR["borda"])],
             foreground=[("active", COR["texto_inv"]), ("disabled", COR["texto_dim"])],
+            bordercolor=[("active", COR["azul_hover"]), ("disabled", COR["borda"])],
         )
 
         # Botão Ação Secundária / Toolbar
@@ -209,13 +231,17 @@ class WingLabsGUI:
             font=FONTE["toolbar"],
             padding=(10, 5),
             borderwidth=1,
-            relief="raised",
+            bordercolor=COR["borda_forte"],
+            lightcolor=COR["borda_forte"],
+            darkcolor=COR["borda_forte"],
+            relief="flat",
             focuscolor=COR["azul_focus"],
         )
         style.map(
             "Tool.TButton",
             background=[("active", COR["card_hover"]), ("disabled", COR["bg"])],
             foreground=[("active", COR["texto"]), ("disabled", COR["texto_dim"])],
+            bordercolor=[("active", COR["azul_primary"]), ("!active", COR["borda_forte"])],
             relief=[("pressed", "sunken")],
         )
 
@@ -227,6 +253,9 @@ class WingLabsGUI:
             font=FONTE["botao"],
             padding=(12, 6),
             borderwidth=1,
+            bordercolor=COR["verde"],
+            lightcolor=COR["verde"],
+            darkcolor=COR["verde"],
             relief="flat",
             focuscolor=COR["azul_focus"],
         )
@@ -234,6 +263,28 @@ class WingLabsGUI:
             "Success.TButton",
             background=[("active", "#10B981"), ("disabled", COR["borda"])],
             foreground=[("active", COR["texto_inv"]), ("disabled", COR["texto_dim"])],
+            bordercolor=[("active", "#10B981"), ("disabled", COR["borda"])],
+        )
+
+        # Combobox escuro
+        style.configure(
+            "TCombobox",
+            fieldbackground=COR["surface"],
+            background=COR["panel"],
+            foreground=COR["texto"],
+            arrowcolor=COR["texto_sec"],
+            bordercolor=COR["borda"],
+            lightcolor=COR["borda"],
+            darkcolor=COR["borda"],
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", COR["surface"])],
+            selectbackground=[("readonly", COR["surface"])],
+            selectforeground=[("readonly", COR["texto"])],
+            background=[("readonly", COR["panel"]), ("active", COR["card_hover"])],
+            foreground=[("readonly", COR["texto"])],
+            bordercolor=[("focus", COR["azul_primary"])],
         )
 
         # Treeview / Listas tabulares estilo OpenRocket
@@ -265,6 +316,8 @@ class WingLabsGUI:
             background=COR["azul_primary"],
             troughcolor=COR["toolbar"],
             bordercolor=COR["borda"],
+            lightcolor=COR["azul_primary"],
+            darkcolor=COR["azul_primary"],
             thickness=8,
         )
 
@@ -346,7 +399,7 @@ class WingLabsGUI:
     # ----------------------------------------------------------
 
     def _cria_toolbar(self):
-        tb = tk.Frame(self.root, bg=COR["toolbar"], height=44, bd=1, relief="solid")
+        tb = tk.Frame(self.root, bg=COR["toolbar"], height=44, bd=0, highlightthickness=1, highlightbackground=COR["borda"])
         tb.pack(fill="x", padx=4, pady=(2, 0))
         tb.pack_propagate(False)
 
@@ -396,7 +449,7 @@ class WingLabsGUI:
 
         self.badge_pipeline = tk.Label(
             right_grp, text="● PRONTO", bg=COR["surface"], fg=COR["verde"],
-            font=FONTE["label_bold"], bd=1, relief="solid", padx=10, pady=3
+            font=FONTE["label_bold"], bd=0, highlightthickness=1, highlightbackground=COR["borda"], padx=10, pady=3
         )
         self.badge_pipeline.pack(side="right")
 
@@ -409,7 +462,7 @@ class WingLabsGUI:
     # ----------------------------------------------------------
 
     def _cria_painel_configuracoes(self, parent: ttk.Frame):
-        container = tk.Frame(parent, bg=COR["surface"], bd=1, relief="solid")
+        container = tk.Frame(parent, bg=COR["surface"], bd=0, highlightthickness=1, highlightbackground=COR["borda"])
         container.pack(fill="both", expand=True)
 
         # Cabeçalho da seção
@@ -449,13 +502,17 @@ class WingLabsGUI:
         seg.pack(fill="x", padx=10, pady=6)
 
         self.btn_modo_payload = tk.Button(
-            seg, text="Massa / Carga Paga (kg)", relief="groove", bd=2, cursor="hand2",
+            seg, text="Massa / Carga Paga (kg)", relief="flat", bd=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=COR["borda_forte"], highlightcolor=COR["azul_focus"],
+            activebackground=COR["azul_hover"], activeforeground=COR["texto_inv"],
             font=FONTE["sec"], pady=5, command=lambda: self._set_modo("payload"),
         )
         self.btn_modo_payload.pack(side="left", fill="x", expand=True, padx=(0, 4))
 
         self.btn_modo_cl = tk.Button(
-            seg, text="Coeficiente CL Alvo Fixo", relief="groove", bd=2, cursor="hand2",
+            seg, text="Coeficiente CL Alvo Fixo", relief="flat", bd=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=COR["borda_forte"], highlightcolor=COR["azul_focus"],
+            activebackground=COR["azul_hover"], activeforeground=COR["texto_inv"],
             font=FONTE["sec"], pady=5, command=lambda: self._set_modo("target_cl"),
         )
         self.btn_modo_cl.pack(side="left", fill="x", expand=True, padx=(4, 0))
@@ -478,7 +535,7 @@ class WingLabsGUI:
 
         # Card: Painel de Resultados Atmosféricos em Tempo Real
         sec_calc = self._openrocket_group(p, "Diagnóstico Atmosférico & Requisitos")
-        box_calc = tk.Frame(sec_calc, bg=COR["panel"], bd=1, relief="solid", padx=8, pady=6)
+        box_calc = tk.Frame(sec_calc, bg=COR["panel"], bd=0, highlightthickness=1, highlightbackground=COR["borda"], padx=8, pady=6)
         box_calc.pack(fill="x", padx=10, pady=6)
 
         self.lbl_re = self._mini_kv(box_calc, "Número de Reynolds (Re)", "—")
@@ -564,6 +621,8 @@ class WingLabsGUI:
 
         tk.Button(
             nav_row, text="◀", font=FONTE["botao"], width=3,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=COR["borda_forte"],
+            activebackground=COR["card_hover"], activeforeground=COR["texto"],
             command=lambda: self._nav_secao(-1), bg=COR["toolbar"], fg=COR["texto"]
         ).pack(side="left", padx=(0, 4))
 
@@ -576,6 +635,8 @@ class WingLabsGUI:
 
         tk.Button(
             nav_row, text="▶", font=FONTE["botao"], width=3,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=COR["borda_forte"],
+            activebackground=COR["card_hover"], activeforeground=COR["texto"],
             command=lambda: self._nav_secao(1), bg=COR["toolbar"], fg=COR["texto"]
         ).pack(side="left", padx=(4, 0))
 
@@ -647,7 +708,7 @@ class WingLabsGUI:
         container.pack(fill="both", expand=True, padx=2, pady=0)
 
         # 1. Tabela / Cards de Resultados Selecionáveis (Top 4 Perfis)
-        top_frame = tk.Frame(container, bg=COR["surface"], bd=1, relief="solid")
+        top_frame = tk.Frame(container, bg=COR["surface"], bd=0, highlightthickness=1, highlightbackground=COR["borda"])
         top_frame.pack(fill="x", pady=(0, 4))
 
         hdr_top = tk.Frame(top_frame, bg=COR["panel"], padx=10, pady=5)
@@ -705,7 +766,7 @@ class WingLabsGUI:
             })
 
         # 2. Área Central de Visualização Gráfica com Barra de Alternância (Split / 2D / 3D)
-        view_container = tk.Frame(container, bg=COR["surface"], bd=1, relief="solid")
+        view_container = tk.Frame(container, bg=COR["surface"], bd=0, highlightthickness=1, highlightbackground=COR["borda"])
         view_container.pack(fill="both", expand=True, pady=(0, 4))
 
         view_header = tk.Frame(view_container, bg=COR["panel"], padx=8, pady=4)
@@ -722,21 +783,27 @@ class WingLabsGUI:
 
         self.btn_view_split = tk.Button(
             view_btn_box, text="Lado a Lado (2D + 3D)", font=FONTE["pequena"],
-            relief="groove", bd=1, padx=8, pady=2, cursor="hand2",
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=COR["borda_forte"],
+            activebackground=COR["azul_hover"], activeforeground=COR["texto_inv"],
+            padx=8, pady=2, cursor="hand2",
             command=lambda: self._set_view_mode("split")
         )
         self.btn_view_split.pack(side="left", padx=2)
 
         self.btn_view_2d = tk.Button(
             view_btn_box, text="Perfil 2D XFOIL", font=FONTE["pequena"],
-            relief="groove", bd=1, padx=8, pady=2, cursor="hand2",
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=COR["borda_forte"],
+            activebackground=COR["azul_hover"], activeforeground=COR["texto_inv"],
+            padx=8, pady=2, cursor="hand2",
             command=lambda: self._set_view_mode("2d")
         )
         self.btn_view_2d.pack(side="left", padx=2)
 
         self.btn_view_3d = tk.Button(
             view_btn_box, text="Modelo 3D PicoGK", font=FONTE["pequena"],
-            relief="groove", bd=1, padx=8, pady=2, cursor="hand2",
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=COR["borda_forte"],
+            activebackground=COR["azul_hover"], activeforeground=COR["texto_inv"],
+            padx=8, pady=2, cursor="hand2",
             command=lambda: self._set_view_mode("3d")
         )
         self.btn_view_3d.pack(side="left", padx=2)
@@ -769,11 +836,11 @@ class WingLabsGUI:
         self._set_view_mode("split")
 
         # 3. Painel Inferior de KPIs da Asa Ativa & Barra de Ações de Exportação
-        bot_frame = tk.Frame(container, bg=COR["surface"], bd=1, relief="solid", padx=8, pady=6)
+        bot_frame = tk.Frame(container, bg=COR["surface"], bd=0, highlightthickness=1, highlightbackground=COR["borda"], padx=8, pady=6)
         bot_frame.pack(fill="x")
 
         # Grade de KPIs
-        self.kpi_bar = tk.Frame(bot_frame, bg=COR["panel"], bd=1, relief="solid")
+        self.kpi_bar = tk.Frame(bot_frame, bg=COR["panel"], bd=0, highlightthickness=1, highlightbackground=COR["borda"])
         self.kpi_bar.pack(fill="x", pady=(0, 6))
         self.kpi_labels: dict[str, tk.Label] = {}
         kpi_defs = [
@@ -818,9 +885,9 @@ class WingLabsGUI:
         # Estilo dos botões de seleção
         for btn, m in [(self.btn_view_split, "split"), (self.btn_view_2d, "2d"), (self.btn_view_3d, "3d")]:
             if m == mode:
-                btn.config(bg=COR["azul_primary"], fg=COR["texto_inv"])
+                btn.config(bg=COR["azul_primary"], fg=COR["texto_inv"], highlightbackground=COR["azul_primary"])
             else:
-                btn.config(bg=COR["panel"], fg=COR["texto"])
+                btn.config(bg=COR["panel"], fg=COR["texto"], highlightbackground=COR["borda_forte"])
 
         if mode == "split":
             self.split_pane.pack(fill="both", expand=True)
@@ -844,7 +911,7 @@ class WingLabsGUI:
     # ----------------------------------------------------------
 
     def _cria_statusbar(self):
-        sb = tk.Frame(self.root, bg=COR["toolbar"], height=28, bd=1, relief="solid")
+        sb = tk.Frame(self.root, bg=COR["toolbar"], height=28, bd=0, highlightthickness=1, highlightbackground=COR["borda"])
         sb.pack(fill="x", side="bottom")
         sb.pack_propagate(False)
 
@@ -869,8 +936,7 @@ class WingLabsGUI:
     # ----------------------------------------------------------
 
     def _cria_scrollable_container(self, parent: ttk.Frame) -> tk.Frame:
-        canvas = tk.Canvas(parent, bg=COR["surface"], highlightthickness=0)
-        scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        canvas = tk.Canvas(parent, bg=COR["surface"], highlightthickness=0, bd=0)
         scrollable_frame = tk.Frame(canvas, bg=COR["surface"])
 
         scrollable_frame.bind(
@@ -882,22 +948,33 @@ class WingLabsGUI:
             "<Configure>",
             lambda e: canvas.itemconfigure(win_id, width=e.width),
         )
-        canvas.configure(yscrollcommand=scrollbar.set)
 
         canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
         self._bind_mousewheel(scrollable_frame, canvas)
         return scrollable_frame
 
     def _openrocket_group(self, parent: tk.Frame, titulo: str) -> tk.Frame:
-        """Cria um LabelFrame nítido com cabeçalho limpo no estilo OpenRocket."""
-        lf = tk.LabelFrame(
-            parent, text=f"  {titulo}  ", font=FONTE["label_bold"],
-            bg=COR["surface"], fg=COR["texto_sec"], bd=1, relief="solid",
-            padx=4, pady=4
+        """Cria um grupo com borda compatível com o tema escuro no estilo OpenRocket."""
+        outer = tk.Frame(
+            parent, bg=COR["surface"], bd=0,
+            highlightbackground=COR["borda"], highlightcolor=COR["borda"],
+            highlightthickness=1,
         )
-        lf.pack(fill="x", padx=8, pady=6)
-        return lf
+        outer.pack(fill="x", padx=8, pady=6)
+
+        hdr = tk.Frame(outer, bg=COR["panel"], padx=8, pady=4)
+        hdr.pack(fill="x")
+        tk.Label(
+            hdr, text=titulo, font=FONTE["label_bold"],
+            bg=COR["panel"], fg=COR["texto_sec"],
+        ).pack(side="left")
+
+        sep = tk.Frame(outer, bg=COR["borda"], height=1)
+        sep.pack(fill="x")
+
+        body = tk.Frame(outer, bg=COR["surface"], padx=4, pady=4)
+        body.pack(fill="x")
+        return body
 
     def _campo_grid(
         self,
@@ -920,7 +997,7 @@ class WingLabsGUI:
             var.trace_add("write", lambda *_: on_change())
         ent = tk.Entry(
             cell, textvariable=var, bg=COR["surface"], fg=COR["texto"],
-            insertbackground=accent_color, font=FONTE["entrada"], relief="solid", bd=1,
+            insertbackground=accent_color, font=FONTE["entrada"], relief="flat", bd=0,
             highlightthickness=1, highlightbackground=COR["borda"], highlightcolor=accent_color
         )
         ent.pack(fill="x", pady=(2, 0))
@@ -934,7 +1011,7 @@ class WingLabsGUI:
             var.trace_add("write", lambda *_: on_change())
         ent = tk.Entry(
             parent, textvariable=var, bg=COR["surface"], fg=COR["texto"],
-            insertbackground=COR["azul_primary"], font=FONTE["entrada"], relief="solid", bd=1,
+            insertbackground=COR["azul_primary"], font=FONTE["entrada"], relief="flat", bd=0,
             highlightthickness=1, highlightbackground=COR["borda"], highlightcolor=COR["azul_primary"]
         )
         ent.pack(fill="x", padx=4, pady=(2, 4))
@@ -1001,13 +1078,13 @@ class WingLabsGUI:
     def _atualiza_modo_ui(self):
         modo = self.search_mode.get()
         if modo == "payload":
-            self.btn_modo_payload.config(bg=COR["azul_primary"], fg=COR["texto_inv"])
-            self.btn_modo_cl.config(bg=COR["panel"], fg=COR["texto"])
+            self.btn_modo_payload.config(bg=COR["azul_primary"], fg=COR["texto_inv"], highlightbackground=COR["azul_primary"])
+            self.btn_modo_cl.config(bg=COR["panel"], fg=COR["texto"], highlightbackground=COR["borda_forte"])
             self.frame_cl_input.pack_forget()
             self.frame_payload_input.pack(fill="x")
         else:
-            self.btn_modo_cl.config(bg=COR["azul_primary"], fg=COR["texto_inv"])
-            self.btn_modo_payload.config(bg=COR["panel"], fg=COR["texto"])
+            self.btn_modo_cl.config(bg=COR["azul_primary"], fg=COR["texto_inv"], highlightbackground=COR["azul_primary"])
+            self.btn_modo_payload.config(bg=COR["panel"], fg=COR["texto"], highlightbackground=COR["borda_forte"])
             self.frame_payload_input.pack_forget()
             self.frame_cl_input.pack(fill="x")
 
